@@ -13,7 +13,7 @@ UCEP lets a libp2p peer offer **extensions** — small services with named comma
 | [ucep.md](./ucep.md) | Core protocol: protocol IDs, discovery through identify, catalogue and online status, adding providers by PeerId, framing, manifest, commands, errors, versioning, limits, user interface |
 | [ucep-auth.md](./ucep-auth.md) | Pairing (invitation by QR code, or in-band over libp2p), grants, scopes, revocation, optional DID binding |
 | [messages.proto](./messages.proto) | Wire messages (proto3), compatible with the 0.1 draft |
-| [extensions/](./extensions/) | Specified extensions: [`invoice`](./extensions/invoice.md) |
+| [extensions/](./extensions/) | Specified extensions: [`invoice`](./extensions/invoice.md), [`contacts`](./extensions/contacts.md) |
 | [test-vectors/](./test-vectors/) | Deterministic vectors for the pairing proof, with the generator |
 | [SECURITY.md](./SECURITY.md) | Threat model |
 
@@ -26,6 +26,7 @@ UCEP lets a libp2p peer offer **extensions** — small services with named comma
 | [@le-space/ucep](https://github.com/Le-Space/ucep-js) | Reference library: provider and consumer, both pairing modes, DID binding; passes the test vectors | 0.2 |
 | Invoice PWA (Le-Space) | Provider (`invoice`) | planned, 0.2 |
 | Belege (Le-Space) | Consumer (`invoice`) | planned, 0.2 |
+| [deContact](https://github.com/NiKrause/deContact) | Provider (`contacts`) | planned, 0.2 |
 
 To list an implementation, open a pull request that adds it to this table.
 

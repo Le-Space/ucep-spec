@@ -21,7 +21,7 @@ fi
 
 # One document; links between the files become links inside it.
 {
-  for f in ucep.md ucep-auth.md extensions/invoice.md SECURITY.md; do
+  for f in ucep.md ucep-auth.md extensions/invoice.md extensions/contacts.md SECURITY.md; do
     # ./file.md#section -> #section; any other relative link -> the file on GitHub.
     sed -E -e 's#\]\(\./(ucep|ucep-auth|SECURITY|extensions/invoice)\.md\##](\##g' \
            -e 's#\]\(\./#](https://github.com/Le-Space/ucep-spec/blob/main/#g' "$root/$f"
