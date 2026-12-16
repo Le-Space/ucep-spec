@@ -1,14 +1,15 @@
-# UCEP pairing test vectors
+# UCEP test vectors
 
-Deterministic vectors for the pairing of [`ucep-auth.md`](../ucep-auth.md): the invitation mode (§3, §4, §5.1) and the in-band mode (§5.2), each with and without a bound DID.
+Deterministic vectors, each written by its generator. Only Node 22 built-ins are used, and every output is byte-identical on every run.
 
-```bash
-node test-vectors/generate.mjs   # rewrites pairing-v1.json; the output is byte-identical on every run
-```
+| File | Generator | Covers |
+|------|-----------|--------|
+| [`pairing-v1.json`](./pairing-v1.json) | `node test-vectors/generate.mjs` | The pairing of [`ucep-auth.md`](../ucep-auth.md) |
+| [`form-templates-v1.json`](./form-templates-v1.json) | `node test-vectors/generate-form-templates.mjs` | The form templates of the [`contacts`](../extensions/contacts.md#form-templates) extension |
 
-Only Node 22 built-ins are used. All keys, nonces and secrets are derived from fixed labels with SHA-256 and are **for testing only**.
+## Pairing: `pairing-v1.json`
 
-## `pairing-v1.json`
+Vectors for the invitation mode (§3, §4, §5.1) and the in-band mode (§5.2), each with and without a bound DID. All keys, nonces and secrets are derived from fixed labels with SHA-256 and are **for testing only**.
 
 ### `keys`
 
@@ -49,10 +50,57 @@ Cases: `granted`, `granted-with-did`; `wrong-consumer-peer` (proof made with the
 
 Cases: `in-band-sas`, `in-band-sas-with-did`, `in-band-commitment-mismatch` (the revealed nonce does not hash to the commitment → `COMMITMENT_MISMATCH`).
 
-## Checking an implementation
+### Checking a pairing implementation
 
 1. Derive the PeerIds and the DID from `publicKeyHex` and compare.
 2. Build the invitation URI from the `invitation` fields and compare it with `invitation`; parse it and get the same fields back.
 3. Invitation mode, as the consumer: build the transcript, compare `transcriptHex`, `proofHex`, `transcriptHashHex`, `sas` and `didSignatureHex` (Ed25519 is deterministic, so signatures match byte for byte).
 4. Invitation mode, as the provider: rebuild the transcript with `connectionConsumerPeerId`, run the checks of §5.1 in order at time `now`, and compare the outcome with `expected`.
 5. In-band mode: check `SHA-256(revealedNonce) = commitment`, then build the transcript and compare `transcriptHashHex` and `sas`.
+
+## Form templates: `form-templates-v1.json`
+
+Vectors for the [form templates](../extensions/contacts.md#form-templates) of the `contacts` extension. The generator carries a reference implementation of the rules (`readFile`, `checkCid`, `checkTemplate`, `checkValues`, `renderIntro`). It asserts that every vector gets the outcome it is written for, and that every refused vector breaks the rule it names. All data are made up.
+
+`rule` and `at` (a JSON Pointer into the template or the values) say which rule a refused vector breaks and where; they are for people. An implementation has to reach the same outcome, not use the same rule names. Each refused vector breaks one rule only, so an implementation refuses it whichever rule it checks first.
+
+### `countries`
+
+`officiallyAssigned` holds the 249 officially assigned ISO 3166-1 alpha-2 codes, from tzdata's `iso3166.tab` (public domain), current as of 2024-02-29; `alsoAccepted` holds `XK`. A `country` value is one of these, in upper case.
+
+### `files`
+
+The bytes of a block, as a provider reads them once their CID checked out: `bytesBase64`, or the bytes of the vector `bytesFrom` followed by spaces (0x20) up to `padWithSpacesTo` bytes; their `size`; and `expected`, `valid` or `template-invalid`. Cases: the minimal template indented and without white space; exactly 32 KiB and one byte more; a byte order mark; bytes that are not UTF-8; text that is not JSON; and a `\u0009` escape that decodes to a control character.
+
+### `cids`
+
+A `template` argument (`cid`) and the block the provider fetched for it (`block`, a vector of `files`), with `expected` `accepted` or `template-invalid`. Cases: the json and raw codecs; base58btc and upper-case base32; a CIDv0; the dag-pb codec; SHA-512; and the CID of another block.
+
+### `templates`
+
+| Field | Meaning |
+|-------|---------|
+| `template` | The parsed template |
+| `expected` | `valid` or `template-invalid` |
+| `font` | For a valid template whose look names a font: the font the form uses, `sans-serif` for a name the provider does not know |
+| `rule`, `at` | For a refused one: the rule it breaks, and where |
+
+The valid ones pin the edges a template may reach: 60 characters outside the BMP (120 UTF-16 code units), a trailing space that trimming removes, ten languages with script and region subtags, ten extra fields, a contrast of 4.54:1, a text without a second language. The refused ones change one thing each, grouped by shape, languages and texts, fields, extra fields and look.
+
+### `values`
+
+The values of a saved form, checked against a template of `templates` (`template`, by name) as a provider checks a card that arrives from a form page. `values` holds the fields by name and the extra fields under `extras` by key; `expected` is `accepted` or `refused`. This shape belongs to the vectors only: how a saved form reaches the address book is up to the provider.
+
+### `intro`
+
+An `intro` with `{inviter}`, the inviter's business card (`inviter`, with `name` and `organization`), and the text the form shows (`expected`).
+
+### Checking a template implementation
+
+1. For each of `files`, read the bytes as your provider reads a fetched block, check the template, and compare with `expected`.
+2. For each of `cids`, check `cid` against the bytes of its `block`.
+3. For each of `templates`, check `template`, and compare `expected`, and `font` where given.
+4. For each of `values`, check `values` against the named template.
+5. For each of `intro`, fill in the inviter and compare.
+
+In JavaScript, three things differ from the obvious code: count characters as code points (`[...s].length`), not `s.length`; compile a pattern with the `v` flag, on its own before anchoring it; and replace `{inviter}` without the `$` patterns of `String.prototype.replace`. `new TextDecoder()` drops a byte order mark silently; read with `ignoreBOM: true` to see it.
