@@ -187,7 +187,7 @@ The page behind a form link belongs to the provider, which also decides how a sa
 
 - shows the inviter's business card on top, then the template's title, intro, fields, extra fields and button, in the template's look, in the template language that best matches the new contact's browser, or else in its default language;
 - says below the button, in the provider's own words, that the details will be kept in the inviter's address book;
-- checks every value against the template: required fields, kinds, patterns, lengths;
+- trims every value and checks it against the template: a string without control characters (as for a template's strings), required fields, kinds, patterns, lengths, and a country among the codes of [The card](#the-card); a value for a field the template does not ask for is refused;
 - saves one business card with the values entered, the country as its code, and the extra fields as named extra fields with their key, value and label; the card shows the user that it came from a form link, with the link's label and the template's name;
 - uses up the link, and SHOULD keep nothing in the new contact's browser once the form is saved.
 
@@ -201,7 +201,7 @@ The template format has its own version, `v`, which changes only when the format
 
 ### Addressing and fetching
 
-- **One block.** A template is one block of UTF-8 JSON, at most 32 KiB, addressed by a CIDv1 with SHA-256 and the `json` codec (`bagaaiera…` in base32) or the `raw` codec (`bafkrei…`). A provider refuses any other CID, such as a UnixFS file of several blocks, with `template-invalid`, and checks the block against its CID as a whole.
+- **One block.** A template is one block of UTF-8 JSON without a byte order mark, at most 32 KiB, addressed by a CIDv1 with SHA-256 and the `json` codec (`bagaaiera…`) or the `raw` codec (`bafkrei…`). The `template` argument gives the CID in base32, lower case (multibase prefix `b`). A provider refuses any other CID (another version, codec, hash or multibase, such as a UnixFS file of several blocks) with `template-invalid`, and checks the block against its CID as a whole.
 - **Fetching.** A template is public: anyone with its CID can fetch it, and a provider MAY fetch it from any IPFS source. A consumer SHOULD provide the block over Bitswap on its connection to the provider while it asks for a link, and a provider SHOULD try that connection first. A provider stops reading after 32 KiB.
 - **Immutable.** A CID names fixed bytes, so a template the user added cannot be changed by whoever published it. A revised template has a new CID, and the user adds it anew.
 - **Collections.** How templates are published and found, for example in a collection on IPFS, is up to the provider and the consumer.
@@ -236,14 +236,16 @@ The template format has its own version, `v`, which changes only when the format
 |--------|------|
 | `v` | `1`. REQUIRED. |
 | `kind` | `"form-template"`. REQUIRED. |
-| `lang` | The default language, a [BCP 47][bcp47] tag such as `en`, `de` or `pt-BR`. REQUIRED. |
+| `lang` | The default language, a language tag (below) such as `en`, `de` or `pt-BR`. REQUIRED. |
 | `name` | Text: what the user sees in their list of templates and when they are asked to add it. Up to 60 characters. REQUIRED. |
 | `fields` | The card's fields the form asks for ([Fields](#fields)). REQUIRED. |
-| `extras` | Fields the card does not know ([Extra fields](#extra-fields)). OPTIONAL. |
+| `extras` | Fields the card does not know ([Extra fields](#extra-fields)). OPTIONAL, MAY be empty. |
 | `texts` | `{ "title", "intro", "button" }`, each text ([Texts](#texts)). REQUIRED. |
-| `look` | Colours, type face and footer ([Look](#look)). OPTIONAL; absent, the form has the provider's own look. |
+| `look` | Colours, type face and footer ([Look](#look)). OPTIONAL; absent or empty, the form has the provider's own look. |
 
-Where a rule says **text**, the value is an object from BCP 47 language tags to strings, with at most 10 languages. Every text MUST contain the default language `lang`, and SHOULD contain every language the template's `texts.title` has; a missing language falls back to `lang`. Strings contain no control characters, line breaks included. A provider shows every string as plain text: never as HTML or Markdown, and never with a link made from it.
+Where a rule says **text**, the value is an object from language tags to strings, with at most 10 languages. A **language tag** is a [BCP 47][bcp47] tag of a language, an optional script and an optional region, in their usual case: `[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2}|-[0-9]{3})?`, such as `en`, `de`, `pt-BR`, `zh-Hant-TW` or `es-419`. Every text MUST contain the default language `lang`, and SHOULD contain every language the template's `texts.title` has; a missing language falls back to `lang`.
+
+Lengths count characters as [Terms](#terms) defines them: code points, after trimming white space at both ends. Every string in a template is well-formed Unicode (no unpaired surrogate, also not as an escape), is not empty after trimming, and contains no control characters: nothing of the Unicode categories Cc, Zl and Zp, line breaks included. A provider shows every string as plain text: never as HTML or Markdown, and never with a link made from it.
 
 ### Fields
 
@@ -260,7 +262,7 @@ Where a rule says **text**, the value is an object from BCP 47 language tags to 
 | `phone` | the card's first phone number, labelled `work` | 40 |
 
 - A template MUST require `name` or `organization` (or both), so that every card it makes can be found.
-- The provider labels these fields itself, in the form's language, and shows them in the order of this table; a template cannot rename or reorder them.
+- The order of `fields` does not matter: the provider labels these fields itself, in the form's language, and shows them in the order of this table. A template cannot rename or reorder them.
 - A form asks for one address. A consumer that needs more asks its user, or uses extra fields.
 
 ### Extra fields
@@ -284,7 +286,7 @@ Where a rule says **text**, the value is an object from BCP 47 language tags to 
 | `kind` | `text` or `email`. An `email` is checked as the `email` field is. REQUIRED. |
 | `required` | Boolean. REQUIRED. |
 | `label` | Text, up to 60 characters. REQUIRED. |
-| `pattern` | For `text` only: a regular expression the whole value must match, up to 100 characters, as HTML's `pattern` attribute takes it (ECMAScript syntax, compiled with the `v` flag, anchored at both ends). It MUST compile. OPTIONAL. |
+| `pattern` | For `text` only: a regular expression the whole value must match, up to 100 characters, as HTML's `pattern` attribute takes it: ECMAScript syntax with the `v` flag, compiled first on its own and then as `^(?:pattern)$`. It MUST compile both ways, so that it cannot close the group and drop the anchors. OPTIONAL. |
 | `hint` | Text, up to 100 characters, shown below the field, for example the format the pattern expects. OPTIONAL. |
 
 A value is at most 200 characters. A key names the same thing across templates only by convention: two templates with the same key write the same extra field, and a later form replaces the value an earlier one left.
@@ -294,7 +296,7 @@ A value is at most 200 characters. A key names the same thing across templates o
 | Member | Rule |
 |--------|------|
 | `title` | The form's heading. Up to 80 characters. |
-| `intro` | One paragraph on who asks and why, up to 300 characters. `{inviter}` is replaced by the name on the inviter's business card, or its organization when it has no name; nothing else is replaced. |
+| `intro` | One paragraph on who asks and why, up to 300 characters. `{inviter}` is replaced, wherever it appears, by the name on the inviter's business card, or its organization when it has no name. Nothing else is replaced, and the name is inserted as it is. |
 | `button` | The label of the button that saves the form. Up to 30 characters. |
 
 ### Look
@@ -312,15 +314,17 @@ A value is at most 200 characters. A key names the same thing across templates o
 
 | Member | Rule |
 |--------|------|
-| `colors` | `{ "background", "text", "accent" }`, all three as `#rrggbb`. `accent` colours the button, with the label in `background`, and the footer link. Both `text` and `accent` MUST have a contrast ratio of at least 4.5:1 against `background`, as [WCAG 2.2][wcag-contrast] defines it. OPTIONAL. |
-| `font` | `sans-serif`, `serif`, `rounded` or `monospace`. The provider renders it with a type face of the device or one it brings along, and never loads a font from elsewhere. A name it does not know means `sans-serif`. OPTIONAL. |
-| `footer` | One line below the form: `text` (text, up to 120 characters) and `link` (`{ "label": text up to 40 characters, "url": an https: URL of up to 200 characters }`), at least one of them. OPTIONAL. |
+| `colors` | `{ "background", "text", "accent" }`, all three as `#rrggbb`, in upper or lower case. `accent` colours the button, with the label in `background`, and the footer link. Both `text` and `accent` MUST have a contrast ratio of at least 4.5:1 against `background`, as [WCAG 2.2][wcag-contrast] defines it, without rounding. OPTIONAL. |
+| `font` | A string: `sans-serif`, `serif`, `rounded` or `monospace`. The provider renders it with a type face of the device or one it brings along, and never loads a font from elsewhere. A name it does not know means `sans-serif`; a value that is not a string is refused. OPTIONAL. |
+| `footer` | One line below the form: `text` (text, up to 120 characters) and `link` (`{ "label": text up to 40 characters, "url": an https: URL, as the [WHATWG URL Standard][whatwg-url] parses it, with a host and without user name or password, of up to 200 characters }`), at least one of them. OPTIONAL. |
 
 The footer link is the only URL a template carries. The provider shows its host beside its label, opens it only when the new contact clicks it, in a new tab without a referrer, and never fetches it otherwise. A template has no images, no styles, no HTML and no scripts: nothing in the format can hold them.
 
 ### Validation
 
-A provider MUST refuse, with `template-invalid`, a template that breaks any rule of this section, and MUST NOT repair it: a member that is not listed, a missing required member, a text without the default language, a string or a list over its length, a field named twice, an extra key that is also a field name, a pattern that does not compile, colours below the contrast ratio, a footer URL that is not `https:`. The one exception is `font`, where an unknown name means `sans-serif`, so that names can be added without a new `v`.
+A provider MUST refuse, with `template-invalid`, a template that breaks any rule of this section, and MUST NOT repair it: a byte order mark, a member that is not listed, a missing required member, a text without the default language, a string or a list over its length, an empty string, a field named twice, an extra key that is also a field name, a pattern that does not compile, colours below the contrast ratio, a footer URL that is not `https:`. The one exception is `font`, where an unknown name means `sans-serif`, so that names can be added without a new `v`.
+
+[`test-vectors/form-templates-v1.json`](../test-vectors/form-templates-v1.json) holds valid and invalid files, CIDs and templates, and form values, each refused one with the rule it breaks ([test-vectors/README.md](../test-vectors/README.md)). A provider SHOULD pass all of them, and a consumer SHOULD check its own templates against the same rules before it publishes them.
 
 A provider SHOULD ship at least one neutral template of its own, like the example in [Format](#format), and the user adds others in the provider's settings, by link or by CID, or when a consumer asks ([`form-link`](#form-link-scope-contactsform-link-idempotent)). The user can remove a template at any time.
 
@@ -378,3 +382,4 @@ Arguments outside the rules (a `query` of one character, a `limit` of 11) give `
 [iso3166]: https://www.iso.org/iso-3166-country-codes.html
 [bcp47]: https://www.rfc-editor.org/info/bcp47
 [wcag-contrast]: https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio
+[whatwg-url]: https://url.spec.whatwg.org/
