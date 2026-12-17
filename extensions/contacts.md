@@ -34,9 +34,9 @@ consumer                                     address book (provider), open in a 
 
 | Scope | Description shown to the user |
 |-------|-------------------------------|
-| `contacts:search` | Search the business cards in your address book by name, organization or city, and see the name, organization and city of up to ten matches at a time. |
+| `contacts:card:search` | Search the business cards in your address book by name, organization or city, and see the name, organization and city of up to ten matches at a time. |
 | `contacts:card:read` | Read the business cards this app finds in full: name, organization, title, addresses, e-mail addresses, phone numbers and extra fields. |
-| `contacts:form-link` | Create one-time links to a form, made from a form template you added, through which someone can add their business card to your address book. |
+| `contacts:form-link:create` | Create one-time links to a form, made from a form template you added, through which someone can add their business card to your address book. |
 
 A grant for `contacts:card:read` covers every business card, not only the ones the user picked ([Security and privacy](#security-and-privacy)).
 
@@ -95,7 +95,7 @@ All arguments are passed as `argsJson`. Timestamps are ISO 8601 with an offset.
 
 Returns `{ "commands": [ { "name", "syntax", "description", "scope" } ] }`.
 
-### `search` (scope `contacts:search`)
+### `search` (scope `contacts:card:search`)
 
 Arguments:
 
@@ -138,7 +138,7 @@ Result: the card, as in [The card](#the-card).
 
 A consumer MUST call `get` only for a card its user picked, or to refresh a card it keeps. An unknown `ref`, the `ref` of a removed card and the `ref` of a private card all give `INVALID_ARGUMENTS` with `field: "ref"` and `reason: "unknown-card"`, never a hint that the card exists.
 
-### `form-link` (scope `contacts:form-link`, idempotent)
+### `form-link` (scope `contacts:form-link:create`, idempotent)
 
 Arguments:
 
@@ -370,7 +370,7 @@ Arguments outside the rules (a `query` of one character, a `limit` of 11) give `
 
 ## Security and privacy
 
-- **What search reveals.** A `search` answer reveals the name, organization and city of up to ten business cards, only to a paired consumer. A consumer that sends many queries can list them for most business cards: that is what `contacts:search` grants, and its description says so. A provider SHOULD limit searches per grant (RECOMMENDED: at most 600 per hour), which slows such listing without hindering typing.
+- **What search reveals.** A `search` answer reveals the name, organization and city of up to ten business cards, only to a paired consumer. A consumer that sends many queries can list them for most business cards: that is what `contacts:card:search` grants, and its description says so. A provider SHOULD limit searches per grant (RECOMMENDED: at most 600 per hour), which slows such listing without hindering typing.
 - **`get` covers every business card.** The provider cannot tell whether the user picked a card in the consumer. Consumers MUST call `get` only as [`get`](#get-scope-contactscardread) says; providers SHOULD limit `get` per grant (RECOMMENDED: at most 100 per hour) and show each grant's last use.
 - **Private cards stay out.** Neither command reveals that a private card exists.
 - **A form link can write one card, and nothing else.** Whoever holds it, until it is used or expires, can add one business card to the address book, but cannot read any. Consumers send links by e-mail or messenger, which others may read ([ucep-auth.md §12.1](../ucep-auth.md#121-remote-invitations-and-e-mail)); single use, the expiry, the user's list of open links and the card's mark of where it came from limit the harm. The form page shows the inviter's business card to whoever holds the link.
