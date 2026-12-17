@@ -333,6 +333,7 @@ Additions that keep the wire revision at 2, since a peer that does not know them
 
 1. A relayed connection whose relay grants at least 32 MiB is not limited for the size of a response ([§5.1](#51-browser-mobile-and-relayed-connections)).
 2. The manifest's optional `limits` ([§11.1](#111-limits-stated-in-the-manifest)), field 12 of `ExtensionManifest`. Backward compatible in both directions: an older provider states none and is talked to with the defaults; an older consumer ignores it and keeps to the defaults.
+3. The error code `DID_REQUIRED` (30), for an extension that requires a bound DID ([ucep-auth.md §9](./ucep-auth.md#9-binding-a-did-optional)). An older provider never sends it; an older consumer handles it as `INTERNAL` ([§8](#8-errors)).
 
 [lifecycle]: https://github.com/libp2p/specs/blob/master/00-framework-01-spec-lifecycle.md
 [identify]: https://github.com/libp2p/specs/blob/master/identify/README.md

@@ -164,7 +164,8 @@ The provider MUST perform these checks **in this order** and answer `PairRespons
 3. `now ≤ expiresAt` → else `INVITATION_EXPIRED`.
 4. Every requested scope was offered → else `SCOPE_NOT_OFFERED`.
 5. The proof equals the HMAC it computes, compared in constant time → else `PAIRING_PROOF_INVALID`.
-6. If `did` is set, `didProof` verifies ([§9](#9-binding-a-did-optional)) → else `DID_SIGNATURE_INVALID`.
+6. If the extension requires a DID ([§9](#9-binding-a-did-optional)), `did` is set → else `DID_REQUIRED`.
+7. If `did` is set, `didProof` verifies ([§9](#9-binding-a-did-optional)) → else `DID_SIGNATURE_INVALID`.
 
 Then either:
 
@@ -211,7 +212,8 @@ The provider MUST check, in this order, and drop the pending pairing at the firs
 
 1. A pending pairing with this `pairingId` exists and belongs to `connection.remotePeer` → else `PAIRING_UNKNOWN`.
 2. `SHA-256(nonce)` equals the stored `commitment`, and `scopes` and `label` equal the stored ones → else `COMMITMENT_MISMATCH`.
-3. If `did` is set, `didProof` verifies → else `DID_SIGNATURE_INVALID`.
+3. If the extension requires a DID, `did` is set → else `DID_REQUIRED`.
+4. If `did` is set, `didProof` verifies → else `DID_SIGNATURE_INVALID`.
 
 The provider then shows its human the consumer's label, a short form of its PeerId, the DID if any, the requested scopes and the SAS, and answers `PENDING` with `retryAfterMs`. The consumer computes the same SAS and shows it, together with the provider's manifest name and a short form of its PeerId, with the instruction to compare it with the provider's screen.
 
@@ -262,6 +264,7 @@ In addition to the command errors in [ucep.md §8](./ucep.md#8-errors):
 | `PAIRING_PROOF_INVALID` | HMAC does not match (wrong secret, wrong PeerIds, altered scopes or DID) |
 | `SCOPE_NOT_OFFERED` | A requested scope was not in the invitation (in-band: not in the manifest) |
 | `DID_SIGNATURE_INVALID` | `didProof` does not verify |
+| `DID_REQUIRED` | The extension requires a bound DID ([§9](#9-binding-a-did-optional)) and the request has none |
 | `PAIRING_DENIED` | The provider's human declined |
 | `PAIRING_DISABLED` | In-band request outside an open pairing window, or the mode is not offered |
 | `PAIRING_UNKNOWN` | In-band: no pending pairing with this `pairingId` for this peer (expired or dropped) |
@@ -285,6 +288,8 @@ The consumer sets `did` (which becomes line 7 of the transcript, so the HMAC cov
 
 - **`RAW`**: `signature` is a signature over the 32-byte `transcriptHash` with the DID's key. For `did:key` with an Ed25519 key (multicodec `0xed`): pure Ed25519. For P-256 (multicodec `0x1200`): ECDSA with SHA-256, signature in IEEE P1363 form (64 bytes, `r ‖ s`).
 - **`WEBAUTHN`**: for keys that live in a passkey and cannot sign arbitrary bytes. The consumer runs a WebAuthn assertion with `challenge = transcriptHash` and sends `authenticatorData`, `clientDataJSON` and `signature` (ASN.1 DER as returned by the authenticator). The provider verifies that `clientDataJSON.type` is `webauthn.get`, that `clientDataJSON.challenge` is the base64url encoding of `transcriptHash`, that the UP flag is set in `authenticatorData`, and that `signature` verifies over `authenticatorData ‖ SHA-256(clientDataJSON)` with the DID's public key. The provider cannot verify the relying party ID of another app and MUST NOT rely on `origin` or `rpIdHash`.
+
+**Required by an extension.** An extension's document MAY require a bound DID for pairing with it, for example when its grants open personal data. The provider then answers a `PairRequest` without `did` with `DENIED` and `DID_REQUIRED`, at the step [§5.1](#51-with-an-invitation) and [§5.2](#52-in-band-without-an-invitation) give, and a consumer that cannot bind a DID cannot pair with that extension. The consumer learns the requirement from the extension's document.
 
 A bound DID is **attribution, not authentication**: the grant still belongs to the PeerId. Future revisions may use the DID for grants that survive a change of device ([§12](#122-capability-tokens)).
 

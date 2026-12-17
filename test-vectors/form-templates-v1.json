@@ -8030,7 +8030,7 @@
   "intro": [
     {
       "name": "replaced",
-      "description": "The placeholder, replaced by the name on the inviter's business card.",
+      "description": "The placeholder, replaced by the name on the inviter's card.",
       "intro": "{inviter} asks for your contact details.",
       "inviter": {
         "name": "Erika Mustermann",
@@ -8040,7 +8040,7 @@
     },
     {
       "name": "organization-without-name",
-      "description": "A business card without a name: its organization.",
+      "description": "An inviter's card without a name: its organization.",
       "intro": "{inviter} asks for your contact details.",
       "inviter": {
         "organization": "Beispiel GmbH"
