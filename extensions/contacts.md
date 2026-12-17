@@ -326,7 +326,7 @@ A provider MUST refuse, with `template-invalid`, a template that breaks any rule
 
 [`test-vectors/form-templates-v1.json`](../test-vectors/form-templates-v1.json) holds valid and invalid files, CIDs and templates, and form values, each refused one with the rule it breaks ([test-vectors/README.md](../test-vectors/README.md)). A provider SHOULD pass all of them, and a consumer SHOULD check its own templates against the same rules before it publishes them.
 
-A provider SHOULD ship at least one neutral template of its own, like the example in [Format](#format), and the user adds others in the provider's settings, by link or by CID, or when a consumer asks ([`form-link`](#form-link-scope-contactsform-link-idempotent)). The user can remove a template at any time.
+A provider SHOULD ship at least one neutral template of its own, like the example in [Format](#format), and the user adds others in the provider's settings, by link or by CID, or when a consumer asks ([`form-link`](#form-link-scope-contactsform-linkcreate-idempotent)). The user can remove a template at any time.
 
 ## When the address book is closed
 
