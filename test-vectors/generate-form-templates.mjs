@@ -712,9 +712,9 @@ vals('extra-email-invalid', 'An extra field of kind email that holds no e-mail a
 
 // --- intro: {inviter} --------------------------------------------------------------------
 const intro = [
-  { name: 'replaced', description: 'The placeholder, replaced by the name on the inviter\'s business card.',
+  { name: 'replaced', description: 'The placeholder, replaced by the name on the inviter\'s card.',
     intro: '{inviter} asks for your contact details.', inviter: { name: 'Erika Mustermann', organization: 'Beispiel GmbH' } },
-  { name: 'organization-without-name', description: 'A business card without a name: its organization.',
+  { name: 'organization-without-name', description: 'An inviter\'s card without a name: its organization.',
     intro: '{inviter} asks for your contact details.', inviter: { organization: 'Beispiel GmbH' } },
   { name: 'replaced-everywhere', description: 'Every occurrence is replaced.',
     intro: 'Please send {inviter} your details; {inviter} keeps them.', inviter: { name: 'Erika Mustermann' } },

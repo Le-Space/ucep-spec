@@ -6,7 +6,7 @@
 
 Protocol ID: `/uc/extension/contacts/0.1.0`
 
-An address book offers this extension so that other apps can use the business cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, and asks for a one-time **form link** through which a new contact adds their own card to the address book. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
+An address book offers this extension so that other apps can use the cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, and asks for a one-time **form link** through which a new contact adds their own card to the address book. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
 
 The address book answers only while it is open ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections)). It is not a server, and this extension gives a consumer no way to read cards while it is closed.
 
@@ -14,7 +14,7 @@ All examples use made-up data.
 
 ```
 consumer                                     address book (provider), open in a tab or on a phone
-  "Connect address book"   ── pairing, once ─▶  grant { consumer's PeerId, scopes }
+  "Connect address book"   ── pairing, once ─▶  grant { consumer's PeerId, user's DID, scopes }
   user types "muster"      ── search ────────▶  up to ten matches: name, organization, city
   user picks one           ── get ───────────▶  the card: name, addresses, e-mails, phones, extras
   "New contact by link"    ── form-link ─────▶  a one-time link to a form made from a template
@@ -26,7 +26,7 @@ consumer                                     address book (provider), open in a 
 
 - **User**: the person whose address book the provider holds, and who pairs it with consumers. On the form page the user is the **inviter**.
 - **Card**: one entry of the address book: a name or an organization, with addresses, e-mail addresses, phone numbers and extra fields.
-- **Business card** and **private card**: see [Business cards only](#business-cards-only).
+- **Consumer's user**: the person who uses the consumer. Their DID is bound to the grant ([Pairing](#pairing)).
 - **New contact**: a person who receives a form link and fills in the form. They need no app and no account.
 - **Characters** are Unicode code points. Every length in this document counts characters, after trimming white space at both ends.
 
@@ -34,17 +34,24 @@ consumer                                     address book (provider), open in a 
 
 | Scope | Description shown to the user |
 |-------|-------------------------------|
-| `contacts:search` | Search the business cards in your address book by name, organization or city, and see the name, organization and city of up to ten matches at a time. |
-| `contacts:card:read` | Read the business cards this app finds in full: name, organization, title, addresses, e-mail addresses, phone numbers and extra fields. |
-| `contacts:form-link` | Create one-time links to a form, made from a form template you added, through which someone can add their business card to your address book. |
+| `contacts:card:search` | Search all cards in your address book, also those of family and friends, by name, organization or city, and see the name, organization and city of up to ten matches at a time. |
+| `contacts:card:read` | Read any card in your address book in full: name, organization, title, addresses, e-mail addresses, phone numbers and extra fields. |
+| `contacts:form-link:create` | Create one-time links to a form, made from a form template you added, through which someone can add their card to your address book. |
 
-A grant for `contacts:card:read` covers every business card, not only the ones the user picked ([Security and privacy](#security-and-privacy)).
+A grant for `contacts:card:read` covers every card, not only the ones the user picked ([Security and privacy](#security-and-privacy)).
 
-## Business cards only
+## Pairing
 
-Each card in the address book is either a **business card** (a company, or a person in their working role) or a **private card**. The provider decides how a card becomes one or the other, for example by a category the user sets, and it MUST show the user which a card is and let them change it. A card made through a form link is a business card.
+A consumer pairs in either mode of [ucep-auth.md](../ucep-auth.md) and MUST bind its user's DID ([ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional)): a grant of this extension opens the address book to a person, not only to an app. The provider:
 
-This extension answers business cards only. `search` never matches a private card, and `get` answers the `ref` of a private card exactly as it answers an unknown one. When the user makes a card private, `search` and `get` stop answering it at once.
+- refuses a `PairRequest` without `did` with `DID_REQUIRED` ([ucep-auth.md §7](../ucep-auth.md#7-errors));
+- grants only after its user has seen the consumer's label, its DID and the scopes, and has confirmed the code. With an invitation it therefore uses confirmation ([ucep-auth.md §5.1](../ucep-auth.md#51-with-an-invitation)), never an immediate grant;
+- shows the DID by a name its user knows where it can, for example when it is the user's own DID or one of their contacts', and otherwise in a short form, also in the list of grants ([ucep-auth.md §8](../ucep-auth.md#8-revocation-and-expiry));
+- keeps the grants of each address book apart when it holds several on one device: a grant made for one opens no other.
+
+## Which cards
+
+`search` and `get` answer every card in the address book, also those of family and friends: the scopes' descriptions say so, and the user grants them to a person they have seen. A provider MAY leave cards out, for example the user's own card, or cards its user hid from apps. It then leaves them out of `search` and `get` alike, and `get` answers the `ref` of such a card exactly as it answers an unknown one. When the user hides a card, `search` and `get` stop answering it at once.
 
 ## The card
 
@@ -95,7 +102,7 @@ All arguments are passed as `argsJson`. Timestamps are ISO 8601 with an offset.
 
 Returns `{ "commands": [ { "name", "syntax", "description", "scope" } ] }`.
 
-### `search` (scope `contacts:search`)
+### `search` (scope `contacts:card:search`)
 
 Arguments:
 
@@ -108,7 +115,7 @@ Arguments:
 | `query` | 2 to 100 characters. REQUIRED. |
 | `limit` | 1 to 10. OPTIONAL, default 10. |
 
-**Matching.** The query is split at white space into words. A business card matches when every word is the beginning of a word in the card's `name`, its `organization` or the `city` of one of its addresses, where words are separated by white space or punctuation. Comparisons ignore case and diacritics (`müller` finds "Müller", `muller` finds it too). A provider MAY rank matches as it sees fit; RECOMMENDED is matches in the name before matches in the organization before matches in a city, and then alphabetical order.
+**Matching.** The query is split at white space into words. A card matches when every word is the beginning of a word in the card's `name`, its `organization` or the `city` of one of its addresses, where words are separated by white space or punctuation. Comparisons ignore case and diacritics (`müller` finds "Müller", `muller` finds it too). A provider MAY rank matches as it sees fit; RECOMMENDED is matches in the name before matches in the organization before matches in a city, and then alphabetical order.
 
 Result:
 
@@ -136,9 +143,9 @@ Arguments: `{ "ref": "k2v8d3f1q9" }`.
 
 Result: the card, as in [The card](#the-card).
 
-A consumer MUST call `get` only for a card its user picked, or to refresh a card it keeps. An unknown `ref`, the `ref` of a removed card and the `ref` of a private card all give `INVALID_ARGUMENTS` with `field: "ref"` and `reason: "unknown-card"`, never a hint that the card exists.
+A consumer MUST call `get` only for a card its user picked, or to refresh a card it keeps. An unknown `ref`, the `ref` of a removed card and the `ref` of a card the provider leaves out ([Which cards](#which-cards)) all give `INVALID_ARGUMENTS` with `field: "ref"` and `reason: "unknown-card"`, never a hint that the card exists.
 
-### `form-link` (scope `contacts:form-link`, idempotent)
+### `form-link` (scope `contacts:form-link:create`, idempotent)
 
 Arguments:
 
@@ -185,10 +192,10 @@ Result:
 
 The page behind a form link belongs to the provider, which also decides how a saved form reaches the address book. The page:
 
-- shows the inviter's business card on top, then the template's title, intro, fields, extra fields and button, in the template's look, in the template language that best matches the new contact's browser, or else in its default language;
+- shows the inviter's own card on top, as the provider shows it to a new contact, then the template's title, intro, fields, extra fields and button, in the template's look, in the template language that best matches the new contact's browser, or else in its default language;
 - says below the button, in the provider's own words, that the details will be kept in the inviter's address book;
 - trims every value and checks it against the template: a string without control characters (as for a template's strings), required fields, kinds, patterns, lengths, and a country among the codes of [The card](#the-card); a value for a field the template does not ask for is refused;
-- saves one business card with the values entered, the country as its code, and the extra fields as named extra fields with their key, value and label; the card shows the user that it came from a form link, with the link's label and the template's name;
+- saves one card with the values entered, the country as its code, and the extra fields as named extra fields with their key, value and label; the card shows the user that it came from a form link, with the link's label and the template's name;
 - uses up the link, and SHOULD keep nothing in the new contact's browser once the form is saved.
 
 The page runs on the new contact's device, so the provider MUST check the card again when it arrives in the address book, against the template of its link, and treat it as untrusted input. Later changes to the new contact's details do not reach the card by themselves: the user sends a new link or edits the card.
@@ -296,7 +303,7 @@ A value is at most 200 characters. A key names the same thing across templates o
 | Member | Rule |
 |--------|------|
 | `title` | The form's heading. Up to 80 characters. |
-| `intro` | One paragraph on who asks and why, up to 300 characters. `{inviter}` is replaced, wherever it appears, by the name on the inviter's business card, or its organization when it has no name. Nothing else is replaced, and the name is inserted as it is. |
+| `intro` | One paragraph on who asks and why, up to 300 characters. `{inviter}` is replaced, wherever it appears, by the name on the inviter's card, or its organization when it has no name. Nothing else is replaced, and the name is inserted as it is. |
 | `button` | The label of the button that saves the form. Up to 30 characters. |
 
 ### Look
@@ -326,7 +333,7 @@ A provider MUST refuse, with `template-invalid`, a template that breaks any rule
 
 [`test-vectors/form-templates-v1.json`](../test-vectors/form-templates-v1.json) holds valid and invalid files, CIDs and templates, and form values, each refused one with the rule it breaks ([test-vectors/README.md](../test-vectors/README.md)). A provider SHOULD pass all of them, and a consumer SHOULD check its own templates against the same rules before it publishes them.
 
-A provider SHOULD ship at least one neutral template of its own, like the example in [Format](#format), and the user adds others in the provider's settings, by link or by CID, or when a consumer asks ([`form-link`](#form-link-scope-contactsform-link-idempotent)). The user can remove a template at any time.
+A provider SHOULD ship at least one neutral template of its own, like the example in [Format](#format), and the user adds others in the provider's settings, by link or by CID, or when a consumer asks ([`form-link`](#form-link-scope-contactsform-linkcreate-idempotent)). The user can remove a template at any time.
 
 ## When the address book is closed
 
@@ -359,7 +366,7 @@ Besides the UCEP error codes, `data` MAY carry `{ "field", "reason", "retryAfter
 
 | Code | `reason` | When | Consumer SHOULD |
 |------|----------|------|-----------------|
-| `INVALID_ARGUMENTS` | `unknown-card` | `get` with a `ref` that is unknown, removed or private | search again |
+| `INVALID_ARGUMENTS` | `unknown-card` | `get` with a `ref` that is unknown, removed or left out | search again |
 | `INVALID_ARGUMENTS` | `template-invalid` | The template breaks a rule of [Form templates](#form-templates), or its CID is not one the provider accepts | fix the template |
 | `INVALID_ARGUMENTS` | `template-declined` | The user declined the template for this grant | not ask again; tell its user |
 | `UNAVAILABLE` | `template-pending` | The provider is fetching the template or asking its user | repeat after `retryAfterMs`, with a new `requestId` |
@@ -370,10 +377,11 @@ Arguments outside the rules (a `query` of one character, a `limit` of 11) give `
 
 ## Security and privacy
 
-- **What search reveals.** A `search` answer reveals the name, organization and city of up to ten business cards, only to a paired consumer. A consumer that sends many queries can list them for most business cards: that is what `contacts:search` grants, and its description says so. A provider SHOULD limit searches per grant (RECOMMENDED: at most 600 per hour), which slows such listing without hindering typing.
-- **`get` covers every business card.** The provider cannot tell whether the user picked a card in the consumer. Consumers MUST call `get` only as [`get`](#get-scope-contactscardread) says; providers SHOULD limit `get` per grant (RECOMMENDED: at most 100 per hour) and show each grant's last use.
-- **Private cards stay out.** Neither command reveals that a private card exists.
-- **A form link can write one card, and nothing else.** Whoever holds it, until it is used or expires, can add one business card to the address book, but cannot read any. Consumers send links by e-mail or messenger, which others may read ([ucep-auth.md §12.1](../ucep-auth.md#121-remote-invitations-and-e-mail)); single use, the expiry, the user's list of open links and the card's mark of where it came from limit the harm. The form page shows the inviter's business card to whoever holds the link.
+- **What search reveals.** A `search` answer reveals the name, organization and city of up to ten cards, only to a paired consumer. A consumer that sends many queries can list them for most cards: that is what `contacts:card:search` grants, and its description says so. A provider SHOULD limit searches per grant (RECOMMENDED: at most 600 per hour), which slows such listing without hindering typing.
+- **`get` covers every card.** The provider cannot tell whether the user picked a card in the consumer. Consumers MUST call `get` only as [`get`](#get-scope-contactscardread) says; providers SHOULD limit `get` per grant (RECOMMENDED: at most 100 per hour) and show each grant's last use.
+- **A grant opens the whole address book to a person.** A paired consumer can read the cards of family and friends as well as those of business contacts. That is why its user's DID is bound and shown before the user grants ([Pairing](#pairing)), and why the provider lists every grant with its last use and lets the user revoke it. The DID is attribution, not authentication: the grant still belongs to the consumer's PeerId ([ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional)).
+- **Cards left out stay out.** Neither command reveals that a card the provider leaves out exists ([Which cards](#which-cards)).
+- **A form link can write one card, and nothing else.** Whoever holds it, until it is used or expires, can add one card to the address book, but cannot read any. Consumers send links by e-mail or messenger, which others may read ([ucep-auth.md §12.1](../ucep-auth.md#121-remote-invitations-and-e-mail)); single use, the expiry, the user's list of open links and the card's mark of where it came from limit the harm. The form page shows the inviter's own card to whoever holds the link.
 - **The consumer learns nothing from the form.** It learns neither whether nor when the form was filled in; it finds the new card by `search` like any other.
 - **Templates are public, fixed and untrusted.** Anyone with its CID can fetch a template, so it MUST NOT carry personal data. Its CID keeps it from changing after the user added it. Its strings are shown as text only, its single URL is opened only on a click, and it can hold no images, styles or scripts. A pattern can be written to make a matcher work for a very long time: a provider SHOULD match patterns, on the form page and when the card arrives, where a runaway match cannot block it, for example in a worker it stops after 100 ms, and count a stopped match as failed.
 - **A template can ask for anything a text field can hold.** The user sees every field and extra field before adding a template, with the app that asks for it.

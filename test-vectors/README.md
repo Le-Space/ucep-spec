@@ -93,7 +93,7 @@ The values of a saved form, checked against a template of `templates` (`template
 
 ### `intro`
 
-An `intro` with `{inviter}`, the inviter's business card (`inviter`, with `name` and `organization`), and the text the form shows (`expected`).
+An `intro` with `{inviter}`, the inviter's card (`inviter`, with `name` and `organization`), and the text the form shows (`expected`).
 
 ### Checking a template implementation
 
