@@ -2,11 +2,11 @@
 
 | Extension ID | Version | Status | Scopes |
 |--------------|---------|--------|--------|
-| `contacts` | 0.1.0 | Working Draft | yes |
+| `contacts` | 0.2.0 | Working Draft | yes |
 
-Protocol ID: `/uc/extension/contacts/0.1.0`
+Protocol ID: `/uc/extension/contacts/0.2.0`
 
-An address book offers this extension so that other apps can use the cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, and asks for a one-time **form link** through which a new contact adds their own card to the address book. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
+An address book offers this extension so that other apps can use the cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, **adds** a card its user typed in, and asks for a one-time **form link** through which a new contact adds their own card to the address book. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
 
 The address book answers only while it is open ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections)). It is not a server, and this extension gives a consumer no way to read cards while it is closed.
 
@@ -17,6 +17,7 @@ consumer                                     address book (provider), open in a 
   "Connect address book"   ── pairing, once ─▶  grant { consumer's PeerId, user's DID, scopes }
   user types "muster"      ── search ────────▶  up to ten matches: name, organization, city
   user picks one           ── get ───────────▶  the card: name, addresses, e-mails, phones, extras
+  "Also save in contacts"  ── add ───────────▶  a new card, marked with the consumer that added it
   "New contact by link"    ── form-link ─────▶  a one-time link to a form made from a template
                                                   └─▶ the new contact opens it, fills it in and saves:
                                                       their card is in the address book, and search finds it
@@ -36,6 +37,7 @@ consumer                                     address book (provider), open in a 
 |-------|-------------------------------|
 | `contacts:card:search` | Search all cards in your address book, also those of family and friends, by name, organization or city, and see the name, organization and city of up to ten matches at a time. |
 | `contacts:card:read` | Read any card in your address book in full: name, organization, title, addresses, e-mail addresses, phone numbers and extra fields. |
+| `contacts:card:create` | Add new cards to your address book. It cannot change or remove a card, and every card it adds is marked with its name. |
 | `contacts:form-link:create` | Create one-time links to a form, made from a form template you added, through which someone can add their card to your address book. |
 
 A grant for `contacts:card:read` covers every card, not only the ones the user picked ([Security and privacy](#security-and-privacy)).
@@ -48,6 +50,10 @@ A consumer pairs in either mode of [ucep-auth.md](../ucep-auth.md) and MUST bind
 - grants only after its user has seen the consumer's label, its DID and the scopes, and has confirmed the code. With an invitation it therefore uses confirmation ([ucep-auth.md §5.1](../ucep-auth.md#51-with-an-invitation)), never an immediate grant;
 - shows the DID by a name its user knows where it can, for example when it is the user's own DID or one of their contacts', and otherwise in a short form, also in the list of grants ([ucep-auth.md §8](../ucep-auth.md#8-revocation-and-expiry));
 - keeps the grants of each address book apart when it holds several on one device: a grant made for one opens no other.
+
+**Fewer scopes.** The provider MAY grant fewer scopes than the consumer requested, for example when its user unticks one in the pairing dialog; `GRANTED` lists the scopes it granted ([ucep-auth.md §5.2](../ucep-auth.md#52-in-band-without-an-invitation)). A provider SHOULD show each requested scope with its description and let its user leave any of them out. A consumer reads the scopes it was granted and offers its user only what they allow; when it needs one it lacks, it asks its user to pair again.
+
+**Pairing again replaces the grant.** When a consumer pairs again with the same PeerId and the same address book, the provider replaces the consumer's grant with the new one instead of keeping both: from then on the old `grantId` gives `PAIRING_REQUIRED`, and the list of grants shows one entry for the consumer. This is how a consumer that was paired before it asked for a scope gets it. What the provider keeps per consumer for [`add`](#add-scope-contactscardcreate-idempotent) stays.
 
 ## Which cards
 
@@ -144,6 +150,57 @@ Arguments: `{ "ref": "k2v8d3f1q9" }`.
 Result: the card, as in [The card](#the-card).
 
 A consumer MUST call `get` only for a card its user picked, or to refresh a card it keeps. An unknown `ref`, the `ref` of a removed card and the `ref` of a card the provider leaves out ([Which cards](#which-cards)) all give `INVALID_ARGUMENTS` with `field: "ref"` and `reason: "unknown-card"`, never a hint that the card exists.
+
+### `add` (scope `contacts:card:create`, idempotent)
+
+Adds a new card to the address book.
+
+Arguments:
+
+```json
+{
+  "id": "c-2026-0042",
+  "card": {
+    "givenName": "Max",
+    "familyName": "Mustermann",
+    "organization": "Muster & Co. KG",
+    "addresses": [{ "label": "work", "street": "Beispielweg 7", "postalCode": "54321", "city": "Beispielhausen", "country": "DE" }],
+    "emails": [{ "label": "work", "value": "max.mustermann@example.org" }],
+    "extras": [{ "key": "customer-number", "label": "Customer number", "value": "10042" }]
+  }
+}
+```
+
+| Field | Rule |
+|-------|------|
+| `id` | The consumer's own id for this card: 1 to 64 characters from `[A-Za-z0-9_-]`. REQUIRED. A consumer MUST NOT use one id for two cards. |
+| `card` | A card as in [The card](#the-card), without `ref` and `truncated`. REQUIRED. |
+
+The provider checks `card` as strictly as a card that arrives from a form ([The form page](#the-form-page)), and refuses it, without repairing it, when:
+
+- it has a member [The card](#the-card) does not list, `ref` and `truncated` included, or an entry has one;
+- it has none of `name`, `givenName`, `familyName` and `organization`;
+- a string is not a string, holds a control character or is longer than its [limit](#limits) after trimming. An empty string, or one of white space only, counts as absent;
+- a list has more entries than its limit, an address has nothing besides `label`, or an e-mail address, a phone number or an extra field has no `value`;
+- a `label` is not one of [The card](#the-card)'s labels for its kind (each entry needs one);
+- an e-mail address is not one by [the rule of the `email` field](#fields), or a `country` is not a code of [The card](#the-card);
+- an extra field's `key` breaks the rule of [Extra fields](#extra-fields) or comes twice.
+
+A refused card gives `INVALID_ARGUMENTS` with `field`, the JSON Pointer ([RFC 6901][rfc6901]) of the first offending member (`/card/emails/1/value`), and `reason: "card-invalid"`. A card without a name or organization names `/card`. An `id` outside its rule, or a member beside `id` and `card`, gives `INVALID_ARGUMENTS` with its pointer (`/id`) and no `reason`.
+
+[`test-vectors/contacts-add-v1.json`](../test-vectors/contacts-add-v1.json) holds cards to accept and to refuse, each refused one with the rule it breaks, and sequences of requests from one consumer that pin a known `id` and the limit ([test-vectors/README.md](../test-vectors/README.md)). A provider SHOULD pass all of them.
+
+The provider then:
+
+1. **Answers a known `id`** with the `ref` of the card it added for that id, and adds nothing, whatever `card` holds now. It remembers, per consumer PeerId and address book, the ids it added and their `ref`s for at least 30 days, also across restarts, so that a consumer can send a card again after an answer was lost. A repeated `id` does not count toward the limit. When the user has removed that card since, the answer is the same, and the card is not added again.
+2. **Keeps to the limit.** A provider SHOULD add at most 100 cards per grant an hour (RECOMMENDED), and answer further requests with `RATE_LIMITED`, `reason: "too-many-cards"` and `retryAfterMs`.
+3. **Adds the card** with the values trimmed and in Unicode NFC, and, when it has no `name`, the name made from `givenName` and `familyName`. It marks the card with the grant's label, as the user saw it when pairing, and the time, and shows its user that mark, for example "added by Invoices". The new card is answered by `search` and `get` like any other.
+
+Result: `{ "ref": "q4w9e2r7t1" }`, the new card's `ref`.
+
+- **Always a new card.** The provider adds the card even when the address book holds one with the same name, organization or e-mail address. It MUST NOT merge it into an existing card, and MUST NOT answer differently, in content or in time, when a similar card exists, so that a consumer granted `contacts:card:create` alone learns nothing about the cards in the address book. A consumer that wants to avoid a duplicate searches first, which takes `contacts:card:search`.
+- **Only new cards.** `add` cannot change or remove a card, the consumer's own earlier cards included.
+- **When the address book is closed**, `add` cannot reach it either. The consumer keeps the cards it could not send and sends them, with the same `id`, once the provider is online again ([When the address book is closed](#when-the-address-book-is-closed)).
 
 ### `form-link` (scope `contacts:form-link:create`, idempotent)
 
@@ -337,7 +394,7 @@ A provider SHOULD ship at least one neutral template of its own, like the exampl
 
 ## When the address book is closed
 
-A consumer finds out whether the provider is online as for every extension ([ucep.md §4.1](../ucep.md#41-catalogue-and-online-status)). When it is offline, the consumer SHOULD tell its user that the address book has to be open, and MAY offer a button that opens the `publicUrl` of the provider's manifest, as kept in its catalogue, in a new tab, and then check the provider again. This helps when the address book runs in the same browser; on another device, the user opens it there.
+A consumer finds out whether the provider is online as for every extension ([ucep.md §4.1](../ucep.md#41-catalogue-and-online-status)). When it is offline, the consumer SHOULD tell its user that the address book has to be open, and MAY offer a button that opens the `publicUrl` of the provider's manifest, as kept in its catalogue, in a new tab, and then check the provider again. This helps when the address book runs in the same browser; on another device, the user opens it there. A consumer that has cards to [`add`](#add-scope-contactscardcreate-idempotent) keeps them meanwhile and sends them when the provider is online again.
 
 ## Limits
 
@@ -353,12 +410,13 @@ A consumer finds out whether the provider is online as for every extension ([uce
 | E-mail address, phone number | 254, 40 |
 | Extra fields on a card, in a template | 10 |
 | Extra field: `key`, `label`, value | 40, 60, 200 |
+| `add`: `id` | 64 characters from `[A-Za-z0-9_-]` |
 | `form-link`: `label`, `link` | 60, 2000 |
 | Template file | 32 KiB |
 
-With these limits a `search` answer stays below 20 KiB and a `get` answer below 32 KiB, also when every character takes four bytes in UTF-8, and every request is far smaller. **Every message of this extension therefore fits the 64 KiB of a limited (relayed) connection** ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections), [§11](../ucep.md#11-limits)): all commands work before a direct connection exists, no result is returned by reference, and the manifest states no `limits`. A direct connection would allow more, but nothing here needs it.
+With these limits a `search` answer stays below 20 KiB and a `get` answer or an `add` request below 32 KiB, also when every character takes four bytes in UTF-8, and every request is far smaller. **Every message of this extension therefore fits the 64 KiB of a limited (relayed) connection** ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections), [§11](../ucep.md#11-limits)): all commands work before a direct connection exists, no result is returned by reference, and the manifest states no `limits`. A direct connection would allow more, but nothing here needs it.
 
-A provider keeps every answer within these limits. A card that holds more (more entries, longer text) is answered with the first entries of each kind and its texts shortened, and with `"truncated": true`. A consumer checks the limits as it reads an answer, as for any result ([ucep.md §12](../ucep.md#12-security-considerations)).
+A provider keeps every answer within these limits. A card that holds more (more entries, longer text) is answered with the first entries of each kind and its texts shortened, and with `"truncated": true`. A card given to `add` is not shortened: over a limit, it is refused. A consumer checks the limits as it reads an answer, as for any result ([ucep.md §12](../ucep.md#12-security-considerations)).
 
 ## Errors
 
@@ -367,6 +425,8 @@ Besides the UCEP error codes, `data` MAY carry `{ "field", "reason", "retryAfter
 | Code | `reason` | When | Consumer SHOULD |
 |------|----------|------|-----------------|
 | `INVALID_ARGUMENTS` | `unknown-card` | `get` with a `ref` that is unknown, removed or left out | search again |
+| `INVALID_ARGUMENTS` | `card-invalid` | `add` with a card that breaks a rule of [`add`](#add-scope-contactscardcreate-idempotent); `field` points at it | fix the card; not send it again unchanged |
+| `RATE_LIMITED` | `too-many-cards` | The grant added as many cards as the provider allows in an hour | keep the card and send it after `retryAfterMs` |
 | `INVALID_ARGUMENTS` | `template-invalid` | The template breaks a rule of [Form templates](#form-templates), or its CID is not one the provider accepts | fix the template |
 | `INVALID_ARGUMENTS` | `template-declined` | The user declined the template for this grant | not ask again; tell its user |
 | `UNAVAILABLE` | `template-pending` | The provider is fetching the template or asking its user | repeat after `retryAfterMs`, with a new `requestId` |
@@ -381,13 +441,19 @@ Arguments outside the rules (a `query` of one character, a `limit` of 11) give `
 - **`get` covers every card.** The provider cannot tell whether the user picked a card in the consumer. Consumers MUST call `get` only as [`get`](#get-scope-contactscardread) says; providers SHOULD limit `get` per grant (RECOMMENDED: at most 100 per hour) and show each grant's last use.
 - **A grant opens the whole address book to a person.** A paired consumer can read the cards of family and friends as well as those of business contacts. That is why its user's DID is bound and shown before the user grants ([Pairing](#pairing)), and why the provider lists every grant with its last use and lets the user revoke it. The DID is attribution, not authentication: the grant still belongs to the consumer's PeerId ([ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional)).
 - **Cards left out stay out.** Neither command reveals that a card the provider leaves out exists ([Which cards](#which-cards)).
+- **`add` only adds, and tells nothing.** A consumer granted `contacts:card:create` can add cards, but not read, change or remove any, and its answer is the same whether or not a similar card exists, so it cannot use `add` to find out who is in the address book. Each card it adds carries its mark, so the user can find and remove the cards of one app; the hourly limit keeps an app from flooding the address book. Because the scope is optional in the grant ([Pairing](#pairing)), the user can connect an app to search and read without letting it add.
 - **A form link can write one card, and nothing else.** Whoever holds it, until it is used or expires, can add one card to the address book, but cannot read any. Consumers send links by e-mail or messenger, which others may read ([ucep-auth.md §12.1](../ucep-auth.md#121-remote-invitations-and-e-mail)); single use, the expiry, the user's list of open links and the card's mark of where it came from limit the harm. The form page shows the inviter's own card to whoever holds the link.
 - **The consumer learns nothing from the form.** It learns neither whether nor when the form was filled in; it finds the new card by `search` like any other.
 - **Templates are public, fixed and untrusted.** Anyone with its CID can fetch a template, so it MUST NOT carry personal data. Its CID keeps it from changing after the user added it. Its strings are shown as text only, its single URL is opened only on a click, and it can hold no images, styles or scripts. A pattern can be written to make a matcher work for a very long time: a provider SHOULD match patterns, on the form page and when the card arrives, where a runaway match cannot block it, for example in a worker it stops after 100 ms, and count a stopped match as failed.
 - **A template can ask for anything a text field can hold.** The user sees every field and extra field before adding a template, with the app that asks for it.
-- **Cards from forms are untrusted input**, checked again when they arrive ([The form page](#the-form-page)); so are the consumer's arguments, and, for the consumer, every answer ([ucep.md §12](../ucep.md#12-security-considerations)).
+- **Cards from forms and from `add` are untrusted input**, checked when they arrive ([The form page](#the-form-page), [`add`](#add-scope-contactscardcreate-idempotent)); so are the consumer's other arguments, and, for the consumer, every answer ([ucep.md §12](../ucep.md#12-security-considerations)). A provider shows their strings as text only.
+
+## Changes
+
+- **0.2.0**: `add`, with the scope `contacts:card:create`; a provider MAY grant fewer scopes than requested, and pairing again replaces the grant ([Pairing](#pairing)). Additive: a 0.1.0 consumer keeps working against a 0.2.0 provider ([ucep.md §3](../ucep.md#3-protocol-id)). A consumer paired under 0.1.0 pairs again to get `contacts:card:create`.
 
 [iso3166]: https://www.iso.org/iso-3166-country-codes.html
+[rfc6901]: https://www.rfc-editor.org/info/rfc6901
 [bcp47]: https://www.rfc-editor.org/info/bcp47
 [wcag-contrast]: https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio
 [whatwg-url]: https://url.spec.whatwg.org/

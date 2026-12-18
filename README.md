@@ -14,7 +14,7 @@ UCEP lets a libp2p peer offer **extensions** — small services with named comma
 | [ucep-auth.md](./ucep-auth.md) | Pairing (invitation by QR code, or in-band over libp2p), grants, scopes, revocation, optional DID binding |
 | [messages.proto](./messages.proto) | Wire messages (proto3), compatible with the 0.1 draft |
 | [extensions/](./extensions/) | Specified extensions: [`invoice`](./extensions/invoice.md), [`contacts`](./extensions/contacts.md) |
-| [test-vectors/](./test-vectors/) | Deterministic vectors for the pairing proof and for the form templates of `contacts`, with their generators |
+| [test-vectors/](./test-vectors/) | Deterministic vectors for the pairing proof, and for the form templates and the `add` command of `contacts`, with their generators |
 | [SECURITY.md](./SECURITY.md) | Threat model |
 
 ## Implementations
