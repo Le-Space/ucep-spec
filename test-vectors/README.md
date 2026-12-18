@@ -6,6 +6,7 @@ Deterministic vectors, each written by its generator. Only Node 22 built-ins are
 |------|-----------|--------|
 | [`pairing-v1.json`](./pairing-v1.json) | `node test-vectors/generate.mjs` | The pairing of [`ucep-auth.md`](../ucep-auth.md) |
 | [`form-templates-v1.json`](./form-templates-v1.json) | `node test-vectors/generate-form-templates.mjs` | The form templates of the [`contacts`](../extensions/contacts.md#form-templates) extension |
+| [`contacts-add-v1.json`](./contacts-add-v1.json) | `node test-vectors/generate-contacts-add.mjs` | The [`add`](../extensions/contacts.md#add-scope-contactscardcreate-idempotent) command of the `contacts` extension; reads the countries of `form-templates-v1.json` |
 
 ## Pairing: `pairing-v1.json`
 
@@ -104,3 +105,28 @@ An `intro` with `{inviter}`, the inviter's card (`inviter`, with `name` and `org
 5. For each of `intro`, fill in the inviter and compare.
 
 In JavaScript, three things differ from the obvious code: count characters as code points (`[...s].length`), not `s.length`; compile a pattern with the `v` flag, on its own before anchoring it; and replace `{inviter}` without the `$` patterns of `String.prototype.replace`. `new TextDecoder()` drops a byte order mark silently; read with `ignoreBOM: true` to see it.
+
+## `add`: `contacts-add-v1.json`
+
+Vectors for the [`add`](../extensions/contacts.md#add-scope-contactscardcreate-idempotent) command of the `contacts` extension. The generator carries a reference implementation of the rules (`checkAdd`, and `AddressBook` for one consumer's requests). It asserts that every vector gets the outcome it is written for, and that every refused vector breaks the rule it names. The countries are those of `form-templates-v1.json`, which the generator reads. All data are made up.
+
+### `cards`
+
+| Field | Meaning |
+|-------|---------|
+| `args` | The arguments of `add`: `id` and `card` |
+| `expected` | `accepted` or `refused` |
+| `name` | For some accepted ones: the name the card gets when `args` gives only its parts |
+| `rule`, `at` | For a refused one: the rule it breaks, and the JSON Pointer the error's `field` names |
+| `reason` | `card-invalid` when `at` points into the card; absent for `id` and members beside it |
+
+As for the templates, `rule` is for people, and each refused vector breaks one rule only. The accepted ones pin the edges: empty strings that count as absent, trimming before a limit, 100 characters outside the BMP, an id of 64 characters, five entries of each kind and ten extra fields, `XK`. The refused ones change one thing each: the arguments, the id, members the card does not have (`ref` and `truncated` among them), a card without a name, lengths, control characters, lists, addresses, labels, values, e-mail addresses, countries and extra keys.
+
+### `sequences`
+
+Requests of one consumer to one address book within one hour, with a limit of `limitPerHour`. Each step's `expected` is `{ "added": true }` (a new card), `{ "sameAs": i }` (the card step `i` added, nothing added now) or `{ "refused": "card-invalid" | "too-many-cards" }`; `cards` is how many cards the address book holds at the end. They pin that a known `id` answers its first card whatever the card holds now and does not count toward the limit, that two ids with one name make two cards, and that a refused card leaves its id unused.
+
+### Checking an `add` implementation
+
+1. For each of `cards`, call `add` with `args` on an address book with no earlier ids, and compare `expected`; for a refused one, the error's `field` with `at` and its `reason`.
+2. For each of `sequences`, start an address book with no ids and a limit of `limitPerHour`, send the steps in order, and compare each answer: an added card gets a new `ref`, a `sameAs` step the `ref` of that step.
