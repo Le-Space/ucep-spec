@@ -196,6 +196,7 @@ const ASTRAL = '\u{1D11E}'; // one code point, two UTF-16 code units
 
 const cards = [];
 function vector(name, description, args, expected) {
+  assert.ok(!cards.some((it) => it.name === name), `${name}: a second vector of that name`);
   const got = outcome(args);
   if (expected.rule) {
     assert.equal(got.ok, false, `${name}: should be refused`);
@@ -203,8 +204,8 @@ function vector(name, description, args, expected) {
     cards.push({ name, description, args, expected: 'refused', rule: got.rule, at: got.at, ...(got.at.startsWith('/card') ? { reason: 'card-invalid' } : {}) });
   } else {
     assert.equal(got.ok, true, `${name}: refused for ${got.rule} at ${got.at}`);
-    if (expected.name !== undefined) assert.equal(got.card.name, expected.name, `${name}: name`);
-    cards.push({ name, description, args, expected: 'accepted', ...(expected.name !== undefined ? { name: expected.name } : {}) });
+    if (expected.cardName !== undefined) assert.equal(got.card.name, expected.cardName, `${name}: the card's name`);
+    cards.push({ name, description, args, expected: 'accepted', ...(expected.cardName !== undefined ? { cardName: expected.cardName } : {}) });
   }
 }
 const accepted = (name, description, args, extra = {}) => vector(name, description, args, extra);
@@ -214,8 +215,8 @@ accepted('minimal', 'A name and nothing else.', MINIMAL);
 accepted('full', 'Every member of the card, two addresses, two extra fields, one without a label.', FULL);
 accepted('organization-only', 'An organization without a name.', { id: 'c-2', card: { organization: 'Beispiel GmbH' } });
 accepted('name-from-parts', 'Given and family name without a name: the name is made from them.',
-  { id: 'c-3', card: { givenName: 'Max', familyName: 'Mustermann' } }, { name: 'Max Mustermann' });
-accepted('family-name-only', 'A family name alone is a name.', { id: 'c-4', card: { familyName: 'Mustermann' } }, { name: 'Mustermann' });
+  { id: 'c-3', card: { givenName: 'Max', familyName: 'Mustermann' } }, { cardName: 'Max Mustermann' });
+accepted('family-name-only', 'A family name alone is a name.', { id: 'c-4', card: { familyName: 'Mustermann' } }, { cardName: 'Mustermann' });
 accepted('empty-strings-absent', 'Empty and blank optional strings count as absent; the organization still names the card.',
   { id: 'c-5', card: { name: '  ', title: '', organization: 'Beispiel GmbH', addresses: [{ label: 'work', city: 'Musterstadt', region: '' }] } });
 accepted('trimmed', 'Values are trimmed before their limits are checked: 100 characters and spaces around them.',

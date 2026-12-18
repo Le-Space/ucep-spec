@@ -116,7 +116,7 @@ Vectors for the [`add`](../extensions/contacts.md#add-scope-contactscardcreate-i
 |-------|---------|
 | `args` | The arguments of `add`: `id` and `card` |
 | `expected` | `accepted` or `refused` |
-| `name` | For some accepted ones: the name the card gets when `args` gives only its parts |
+| `cardName` | For some accepted ones: the name the card gets when `args` gives only its parts |
 | `rule`, `at` | For a refused one: the rule it breaks, and the JSON Pointer the error's `field` names |
 | `reason` | `card-invalid` when `at` points into the card; absent for `id` and members beside it |
 

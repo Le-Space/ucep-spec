@@ -78,7 +78,7 @@
       "expected": "accepted"
     },
     {
-      "name": "Max Mustermann",
+      "name": "name-from-parts",
       "description": "Given and family name without a name: the name is made from them.",
       "args": {
         "id": "c-3",
@@ -87,10 +87,11 @@
           "familyName": "Mustermann"
         }
       },
-      "expected": "accepted"
+      "expected": "accepted",
+      "cardName": "Max Mustermann"
     },
     {
-      "name": "Mustermann",
+      "name": "family-name-only",
       "description": "A family name alone is a name.",
       "args": {
         "id": "c-4",
@@ -98,7 +99,8 @@
           "familyName": "Mustermann"
         }
       },
-      "expected": "accepted"
+      "expected": "accepted",
+      "cardName": "Mustermann"
     },
     {
       "name": "empty-strings-absent",
