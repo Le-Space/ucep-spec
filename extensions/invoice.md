@@ -2,11 +2,11 @@
 
 | Extension ID | Version | Status | Scopes |
 |--------------|---------|--------|--------|
-| `invoice` | 0.4.0 | Working Draft | yes |
+| `invoice` | 0.5.0 | Working Draft | yes |
 
-Protocol ID: `/uc/extension/invoice/0.4.0`
+Protocol ID: `/uc/extension/invoice/0.5.0`
 
-An invoicing app offers this extension so that other apps — typically a bookkeeping app — can ask it to create documents: a **self-issued receipt** (German *Eigenbeleg*) for a payment that has no third-party receipt, or an **invoice draft** the user finishes and issues in the invoicing app. Since 0.2.0 the bookkeeping app can also read the **issued invoices** and tell the invoicing app which of them were **paid**, and when: it holds the bank statements, the invoicing app does not. Since 0.3.0 a listed invoice carries its **VAT per rate** and the customer's **VAT ID**, so the bookkeeping app can show output VAT, the VAT payable and the intra-EU supplies for the EC Sales List without reading the PDF. Since 0.4.0 it can fetch the **XRechnung** of an invoice issued as one, which is that invoice's original. The reference provider is the Invoice PWA (Le-Space); the reference consumer is Belege.
+An invoicing app offers this extension so that other apps — typically a bookkeeping app — can ask it to create documents: a **self-issued receipt** (German *Eigenbeleg*) for a payment that has no third-party receipt, or an **invoice draft** the user finishes and issues in the invoicing app. Since 0.2.0 the bookkeeping app can also read the **issued invoices** and tell the invoicing app which of them were **paid**, and when: it holds the bank statements, the invoicing app does not. Since 0.3.0 a listed invoice carries its **VAT per rate** and the customer's **VAT ID**, so the bookkeeping app can show output VAT, the VAT payable and the intra-EU supplies for the EC Sales List without reading the PDF. Since 0.4.0 it can fetch the **XRechnung** of an invoice issued as one, which is that invoice's original. Since 0.5.0 a listed invoice can be a **ZUGFeRD / Factur-X** PDF with the XML inside, and the bookkeeping app can **propose an invoice draft** for a payment that came in without one — already paid, if it was — which the user completes and issues in the invoicing app. The reference provider is the Invoice PWA (Le-Space); the reference consumer is Belege.
 
 All examples use made-up data.
 
@@ -97,18 +97,73 @@ If the provider needs its human to sign off first, `state` is `awaiting-approval
 
 ### `create-draft` (scope `invoice:draft:create`, idempotent)
 
-Arguments: `customer` (`{ number?, name, address, vatId? }`), `lines` (`[{ description, quantity, unit, unitPrice: { value, currency }, vatRate, crypto? }]`, where `crypto` has the same shape as above and ties a line to an on-chain payment), `deliveryDate?`, `notes?`, `reference?`.
+Since 0.5.0 (sketched before). The consumer **proposes** an invoice; the provider stores it as a draft and its user completes and issues it there. The consumer never issues: the number, the issuer's details, the tax treatment and the sign-off stay with the invoicing app and its user. A typical use is a payment that came in without an invoice — the bookkeeping app holds the booking, the invoicing app writes the invoice for it afterwards, saying it was already paid.
 
-Result: `{ "documentId", "state": "draft" }`. A draft has no number; the user issues it in the invoicing app. The consumer learns the number through `status`.
+Arguments:
+
+```json
+{
+  "customer": {
+    "name": "Beispiel Kunde GmbH",
+    "address": "Kundenweg 7\n54321 Beispielstadt",
+    "country": "DE",
+    "vatId": "DE000000000"
+  },
+  "lines": [
+    {
+      "description": "Hosting, Oktober 2026",
+      "quantity": "1",
+      "unitPrice": { "value": "1234.00", "currency": "EUR" },
+      "crypto": {
+        "chain": "eip155:314",
+        "asset": "eip155:314/slip44:461",
+        "symbol": "FIL",
+        "quantity": "1234.000000000000000000",
+        "txRef": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "valuation": {
+          "rate": "1.000000",
+          "rateCurrency": "EUR",
+          "source": "coingecko:history",
+          "at": "2026-10-18T12:00:00+00:00"
+        }
+      }
+    }
+  ],
+  "deliveryDate": "2026-10-31",
+  "paid": { "on": "2026-10-18", "via": "Filecoin", "reference": "0x0000…0000" },
+  "notes": "",
+  "reference": { "system": "belege", "id": "01J0000000000000000000000E" }
+}
+```
+
+| Field | Rule |
+|-------|------|
+| `customer.name` | REQUIRED, non-empty. |
+| `customer.address`, `customer.country`, `customer.vatId`, `customer.number`, `customer.email` | As far as the consumer knows them. OPTIONAL: the user completes the draft before it is issued. `country` is an ISO 3166-1 alpha-2 code. |
+| `lines` | At least one. `description` REQUIRED. `quantity` a positive decimal string, `"1"` if absent. `unitPrice` REQUIRED: a non-negative decimal string and its currency; every line in the same currency, which becomes the invoice's. |
+| `lines[].vatRate` | A suggestion, as a decimal string (`"19"`). OPTIONAL. The provider decides the tax treatment with its user and MAY ignore it. |
+| `lines[].crypto` | Ties the line to an on-chain payment, in the shape of `create-eigenbeleg`. `quantity` is in whole units of `symbol`, and `valuation` the rate the consumer booked it at; the line's `unitPrice` is the amount the consumer booked, which the provider keeps rather than recomputes. OPTIONAL. |
+| `deliveryDate` | When the service was rendered. OPTIONAL; the user sets it otherwise. It is not the issue date: the provider dates the invoice the day it is issued. |
+| `paid` | The invoice is written after it was paid: `on` the day the money came in (not after today), `via` how (free text, e.g. `"bank transfer"`, `"Bitcoin"`), `reference` OPTIONAL, a text the invoice prints (a transaction ID). The issued invoice says it was paid instead of asking for payment. OPTIONAL. |
+| `notes` | A remark for the invoice. OPTIONAL. |
+| `reference` | The consumer's own record ID (e.g. the booking). OPTIONAL, RECOMMENDED. |
+
+Result: `{ "documentId", "state": "draft" }`.
+
+- **Once per reference.** A second `create-draft` with the same `reference` under the same grant creates nothing; it returns the document made from the first, in its current `state` (`draft`, `issued`, `cancelled`). So pressing the button twice gives one invoice. Without `reference`, only a retry of the same request is recognised.
+- **Shown as proposed.** The provider MUST show the draft as proposed by the grant's label, until its user issues or deletes it. It MUST NOT issue it without its user.
+- **Learning the number.** The consumer reads `status` (scope `invoice:document:read`, same grant): once issued it has `state: "issued"` and the `number`, and `get-pdf` returns its PDF.
+- **Matching it back.** In `list-issued` an invoice issued from a draft with `paid` lists that payment among its `payments`, with the draft's `reference` as the payment's `reference` — the consumer recognises its own booking without guessing. Without a `reference` the provider names it `{ "system": "invoice", "id": "paid-at-issue" }`.
+- `INVALID_ARGUMENTS` (with `field`) for a missing name, no lines, a malformed amount or day, mixed currencies, or a currency the provider does not invoice in.
 
 ### `status` (scope `invoice:document:read`)
 
 Arguments: `{ "documentId": "…" }`.
-Result: `{ "documentId", "kind": "eigenbeleg" | "invoice", "state": "draft" | "awaiting-approval" | "created" | "issued" | "cancelled", "number"?, "file"? }`.
+Result: `{ "documentId", "kind": "eigenbeleg" | "invoice", "state": "draft" | "awaiting-approval" | "created" | "issued" | "cancelled", "number"?, "file"? }`. For a draft from `create-draft`, `number` appears once the user has issued it.
 
 ### `get-pdf` (scope `invoice:document:read`)
 
-Arguments: `{ "documentId": "…" }`.
+Arguments: `{ "documentId": "…" }`: a self-issued receipt, or an invoice issued from a draft made under the same grant (a draft not yet issued has no PDF, `INVALID_ARGUMENTS`); with `invoice:issued:read`, any listed invoice.
 Result: `{ "mime", "cid", "size", "sha256" }`, and additionally `base64` if the PDF is smaller than 700 KiB **and** the connection is direct (so the response stays within 1 MiB). On a relayed connection, and for larger files, the consumer fetches the file by CID over Bitswap from the provider ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections), [§7](../ucep.md#7-commands)). The provider never publishes documents to public gateways.
 
 ### `list-issued` (scope `invoice:issued:read`)
@@ -144,13 +199,13 @@ Result:
 | Field | Rule |
 |-------|------|
 | `state` | `issued` or `cancelled`. Drafts are never listed. |
-| `dueOn` | The issue date plus the payment terms. OPTIONAL. |
+| `dueOn` | The issue date plus the payment terms. OPTIONAL; absent for an invoice written after it was paid. |
 | `customer.vatId` | The customer's VAT ID as printed on the invoice (BT-48). OPTIONAL; absent when the invoice names none. Since 0.3.0. |
-| `formats` | The files the provider hands over for this invoice: `pdf` by `get-pdf`, `xrechnung` by `get-xml`. OPTIONAL; absent means "not said", and the consumer may still ask `get-pdf`. Since 0.4.0. |
+| `formats` | The files the provider hands over for this invoice: `pdf` by `get-pdf`, `xrechnung` by `get-xml`, `zugferd` (since 0.5.0) when the PDF of `get-pdf` is a ZUGFeRD / Factur-X with the invoice's XML embedded. OPTIONAL; absent means "not said", and the consumer may still ask `get-pdf`. Since 0.4.0. |
 | `total` | The gross amount the customer owes. |
 | `net` | The total without VAT (BT-109). OPTIONAL. Since 0.3.0. |
 | `vat` | The VAT per rate and category, as the invoice's VAT breakdown (BG-23): `rate` the percentage as a decimal string (BT-119: `"19"`, `"7"`, `"0"`), `category` the code of UNTDID 5305 as EN 16931 uses it (BT-118: `S` standard, `Z` zero, `E` exempt – also a small business under §19 UStG –, `AE` reverse charge, `K` intra-EU supply, `G` export, `O` not subject to VAT), `amount` the VAT of that group (BT-117) in the invoice's currency. OPTIONAL. Since 0.3.0. |
-| `paid`, `payments` | What `record-payment` recorded: the sum, and each payment as `{ "paidOn", "amount", "reference" }`. |
+| `paid`, `payments` | What `record-payment` recorded: the sum, and each payment as `{ "paidOn", "amount", "reference" }`. Since 0.5.0 an invoice written after it was paid lists that payment first, for its whole `total` (see `create-draft`). |
 | `next` | A cursor for the next page, or `null`. |
 
 The PDF of a listed invoice is fetched with `get-pdf`, its XRechnung with `get-xml`; a grant with `invoice:issued:read` covers both.
@@ -203,6 +258,7 @@ Besides the UCEP error codes, `data` MAY carry `{ "field": "…" }` with `INVALI
 
 ## Changes
 
+- **0.5.0**: `create-draft` specified, with `paid` for an invoice written after the payment, once per `reference`, and the match back through `list-issued`; `list-issued` names the format `zugferd`, and lists the payment an invoice was written after. Additive: a 0.4.0 consumer keeps working against a 0.5.0 provider and treats an unknown format as "not said". `invoice:draft:create` was named since 0.1.0, so no new scope.
 - **0.4.0**: `get-xml` returns the XRechnung of an issued invoice, and `list-issued` names each invoice's `formats`. Additive: a 0.3.0 consumer keeps working against a 0.4.0 provider, and treats an absent `formats` as "not said". `invoice:issued:read` opens `get-xml`, so a grant given before 0.4.0 covers it.
 - **0.3.0**: `list-issued` names the VAT per rate and category (`vat`), the net total (`net`) and the customer's VAT ID (`customer.vatId`), all OPTIONAL. Additive: a 0.2.0 consumer keeps working against a 0.3.0 provider, and a 0.3.0 consumer treats their absence as "not said".
 - **0.2.0**: `list-issued` and `record-payment`, with the scopes `invoice:issued:read` and `invoice:payment:record`. Additive: a 0.1.0 consumer keeps working against a 0.2.0 provider ([ucep.md §3](../ucep.md#3-protocol-id)).
