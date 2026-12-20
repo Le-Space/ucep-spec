@@ -129,6 +129,7 @@ Arguments:
       }
     }
   ],
+  "prices": "gross",
   "deliveryDate": "2026-10-31",
   "paid": { "on": "2026-10-18", "via": "Filecoin", "reference": "0x0000…0000" },
   "notes": "",
@@ -143,6 +144,7 @@ Arguments:
 | `lines` | At least one. `description` REQUIRED. `quantity` a positive decimal string, `"1"` if absent. `unitPrice` REQUIRED: a non-negative decimal string and its currency; every line in the same currency, which becomes the invoice's. |
 | `lines[].vatRate` | A suggestion, as a decimal string (`"19"`). OPTIONAL. The provider decides the tax treatment with its user and MAY ignore it. |
 | `lines[].crypto` | Ties the line to an on-chain payment, in the shape of `create-eigenbeleg`. `quantity` is in whole units of `symbol`, and `valuation` the rate the consumer booked it at; the line's `unitPrice` is the amount the consumer booked, which the provider keeps rather than recomputes. OPTIONAL. |
+| `prices` | `"net"` (default): every `unitPrice` is without VAT, as an invoice line states it. `"gross"`: the amounts include whatever VAT applies — what came in, as a bookkeeping app knows it — and the provider derives the net under the tax treatment it chooses, so the total is what was paid. Where rounding makes that impossible to the smallest unit, the provider stays below and tells its user. OPTIONAL. |
 | `deliveryDate` | When the service was rendered. OPTIONAL; the user sets it otherwise. It is not the issue date: the provider dates the invoice the day it is issued. |
 | `paid` | The invoice is written after it was paid: `on` the day the money came in (not after today), `via` how (free text, e.g. `"bank transfer"`, `"Bitcoin"`), `reference` OPTIONAL, a text the invoice prints (a transaction ID). The issued invoice says it was paid instead of asking for payment. OPTIONAL. |
 | `notes` | A remark for the invoice. OPTIONAL. |
@@ -151,6 +153,7 @@ Arguments:
 Result: `{ "documentId", "state": "draft" }`.
 
 - **Once per reference.** A second `create-draft` with the same `reference` under the same grant creates nothing; it returns the document made from the first, in its current `state` (`draft`, `issued`, `cancelled`). So pressing the button twice gives one invoice. Without `reference`, only a retry of the same request is recognised.
+- **Gross for a payment.** With `paid`, a consumer SHOULD send `"prices": "gross"`: it knows what came in, not the seller's tax treatment, and an invoice that confirms more than was paid is wrong.
 - **Shown as proposed.** The provider MUST show the draft as proposed by the grant's label, until its user issues or deletes it. It MUST NOT issue it without its user.
 - **Learning the number.** The consumer reads `status` (scope `invoice:document:read`, same grant): once issued it has `state: "issued"` and the `number`, and `get-pdf` returns its PDF.
 - **Matching it back.** In `list-issued` an invoice issued from a draft with `paid` lists that payment among its `payments`, with the draft's `reference` as the payment's `reference` — the consumer recognises its own booking without guessing. Without a `reference` the provider names it `{ "system": "invoice", "id": "paid-at-issue" }`.
@@ -258,7 +261,7 @@ Besides the UCEP error codes, `data` MAY carry `{ "field": "…" }` with `INVALI
 
 ## Changes
 
-- **0.5.0**: `create-draft` specified, with `paid` for an invoice written after the payment, once per `reference`, and the match back through `list-issued`; `list-issued` names the format `zugferd`, and lists the payment an invoice was written after. Additive: a 0.4.0 consumer keeps working against a 0.5.0 provider and treats an unknown format as "not said". `invoice:draft:create` was named since 0.1.0, so no new scope.
+- **0.5.0**: `create-draft` specified, with `paid` for an invoice written after the payment, `prices` (net or gross), once per `reference`, and the match back through `list-issued`; `list-issued` names the format `zugferd`, and lists the payment an invoice was written after. Additive: a 0.4.0 consumer keeps working against a 0.5.0 provider and treats an unknown format as "not said". `invoice:draft:create` was named since 0.1.0, so no new scope.
 - **0.4.0**: `get-xml` returns the XRechnung of an issued invoice, and `list-issued` names each invoice's `formats`. Additive: a 0.3.0 consumer keeps working against a 0.4.0 provider, and treats an absent `formats` as "not said". `invoice:issued:read` opens `get-xml`, so a grant given before 0.4.0 covers it.
 - **0.3.0**: `list-issued` names the VAT per rate and category (`vat`), the net total (`net`) and the customer's VAT ID (`customer.vatId`), all OPTIONAL. Additive: a 0.2.0 consumer keeps working against a 0.3.0 provider, and a 0.3.0 consumer treats their absence as "not said".
 - **0.2.0**: `list-issued` and `record-payment`, with the scopes `invoice:issued:read` and `invoice:payment:record`. Additive: a 0.1.0 consumer keeps working against a 0.2.0 provider ([ucep.md §3](../ucep.md#3-protocol-id)).
