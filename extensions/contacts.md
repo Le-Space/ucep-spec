@@ -2,13 +2,13 @@
 
 | Extension ID | Version | Status | Scopes |
 |--------------|---------|--------|--------|
-| `contacts` | 0.2.0 | Working Draft | yes |
+| `contacts` | 0.3.0 | Working Draft | yes |
 
-Protocol ID: `/uc/extension/contacts/0.2.0`
+Protocol ID: `/uc/extension/contacts/0.3.0`
 
-An address book offers this extension so that other apps can use the cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, **adds** a card its user typed in, and asks for a one-time **form link** through which a new contact adds their own card to the address book. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
+An address book offers this extension so that other apps can use the cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, **adds** a card its user typed in, also while the address book is closed, through a **mailbox** on a relay, and asks for a one-time **form link** through which a new contact adds their own card to the address book. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
 
-The address book answers only while it is open ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections)). It is not a server, and this extension gives a consumer no way to read cards while it is closed.
+The address book answers only while it is open ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections)). It is not a server, and this extension gives a consumer no way to read cards while it is closed. A consumer can still hand over new cards meanwhile: it leaves them, sealed, in a mailbox on a relay, and the address book adds them when it opens ([Mailboxes](#mailboxes)).
 
 All examples use made-up data.
 
@@ -18,6 +18,7 @@ consumer                                     address book (provider), open in a 
   user types "muster"      ── search ────────▶  up to ten matches: name, organization, city
   user picks one           ── get ───────────▶  the card: name, addresses, e-mails, phones, extras
   "Also save in contacts"  ── add ───────────▶  a new card, marked with the consumer that added it
+  … while it is closed     ── into mailbox ──▶  relay keeps it, sealed ─▶ added when the address book opens
   "New contact by link"    ── form-link ─────▶  a one-time link to a form made from a template
                                                   └─▶ the new contact opens it, fills it in and saves:
                                                       their card is in the address book, and search finds it
@@ -37,7 +38,7 @@ consumer                                     address book (provider), open in a 
 |-------|-------------------------------|
 | `contacts:card:search` | Search all cards in your address book, also those of family and friends, by name, organization or city, and see the name, organization and city of up to ten matches at a time. |
 | `contacts:card:read` | Read any card in your address book in full: name, organization, title, addresses, e-mail addresses, phone numbers and extra fields. |
-| `contacts:card:create` | Add new cards to your address book. It cannot change or remove a card, and every card it adds is marked with its name. |
+| `contacts:card:create` | Add new cards to your address book, also while it is closed: they wait sealed on a relay until it opens. It cannot change or remove a card, and every card it adds is marked with its name. |
 | `contacts:form-link:create` | Create one-time links to a form, made from a form template you added, through which someone can add their card to your address book. |
 
 A grant for `contacts:card:read` covers every card, not only the ones the user picked ([Security and privacy](#security-and-privacy)).
@@ -53,7 +54,7 @@ A consumer pairs in either mode of [ucep-auth.md](../ucep-auth.md) and MUST bind
 
 **Fewer scopes.** The provider MAY grant fewer scopes than the consumer requested, for example when its user unticks one in the pairing dialog; `GRANTED` lists the scopes it granted ([ucep-auth.md §5.2](../ucep-auth.md#52-in-band-without-an-invitation)). A provider SHOULD show each requested scope with its description and let its user leave any of them out. A consumer reads the scopes it was granted and offers its user only what they allow; when it needs one it lacks, it asks its user to pair again.
 
-**Pairing again replaces the grant.** When a consumer pairs again with the same PeerId and the same address book, the provider replaces the consumer's grant with the new one instead of keeping both: from then on the old `grantId` gives `PAIRING_REQUIRED`, and the list of grants shows one entry for the consumer. This is how a consumer that was paired before it asked for a scope gets it. What the provider keeps per consumer for [`add`](#add-scope-contactscardcreate-idempotent) stays.
+**Pairing again replaces the grant.** When a consumer pairs again with the same PeerId and the same address book, the provider replaces the consumer's grant with the new one instead of keeping both: from then on the old `grantId` gives `PAIRING_REQUIRED`, and the list of grants shows one entry for the consumer. This is how a consumer that was paired before it asked for a scope gets it. What the provider keeps per consumer for [`add`](#add-scope-contactscardcreate-idempotent) stays. The new grant gets a new mailbox ([`mailbox`](#mailbox-scope-contactscardcreate)), and the old one is no longer read.
 
 ## Which cards
 
@@ -200,7 +201,37 @@ Result: `{ "ref": "q4w9e2r7t1" }`, the new card's `ref`.
 
 - **Always a new card.** The provider adds the card even when the address book holds one with the same name, organization or e-mail address. It MUST NOT merge it into an existing card, and MUST NOT answer differently, in content or in time, when a similar card exists, so that a consumer granted `contacts:card:create` alone learns nothing about the cards in the address book. A consumer that wants to avoid a duplicate searches first, which takes `contacts:card:search`.
 - **Only new cards.** `add` cannot change or remove a card, the consumer's own earlier cards included.
-- **When the address book is closed**, `add` cannot reach it either. The consumer keeps the cards it could not send and sends them, with the same `id`, once the provider is online again ([When the address book is closed](#when-the-address-book-is-closed)).
+- **When the address book is closed**, `add` cannot reach it. The consumer leaves the card in its mailbox instead ([Mailboxes](#mailboxes)), or, without one, keeps it and sends it with `add` once the provider is online again ([When the address book is closed](#when-the-address-book-is-closed)).
+
+### `mailbox` (scope `contacts:card:create`)
+
+Gives the consumer the mailbox of its grant, through which it hands over cards while the address book is closed ([Mailboxes](#mailboxes)).
+
+Arguments: `{}`.
+
+Result:
+
+```json
+{
+  "name": "ucep/contacts/mailbox/9Qk4c2Rx7LpT0vWm3sYb",
+  "address": "/orbitdb/zdpuAx3s6qE9gYbYxwq2TxQ7m5b4fJkLsVwBn8cR1tH2pUoZe",
+  "key": "q3V9mX0aB7cD2eF5gH8iJ1kL4mN6oP9qR2sT5uV8wXy",
+  "recipient": "j4Kd…",
+  "relays": ["/dns4/relay.example.org/tcp/443/wss/p2p/12D3KooWRRTABGpNfhK6AsTtgKunE3UDqZD4wTt7S7kheKr3kXtL"]
+}
+```
+
+| Field | Rule |
+|-------|------|
+| `name` | The name the mailbox is opened by ([The database](#the-database)): at most 100 characters. It says nothing about the user or the address book, for example a prefix and a random string. |
+| `address` | The OrbitDB address the mailbox has when opened by `name`. |
+| `key` | The **mailbox key**: 32 random bytes made for this grant, base64url without padding (43 characters). |
+| `recipient` | The provider's X-Wing public key that mails are sealed to ([A mail](#a-mail)): 1216 bytes, base64url without padding (1622 characters). A provider MAY use one key pair for every grant of an address book. |
+| `relays` | 1 to 5 multiaddrs, each with `/p2p/<PeerId>` and at most 300 characters: relays that keep the provider's mailboxes, where it reads them. |
+
+- **One mailbox per grant.** The provider makes the mailbox at a grant's first `mailbox` call and answers every later call of that grant with the same `name`, `address`, `key` and `recipient`. `relays` MAY change. A consumer calls `mailbox` right after pairing, keeps the result with its grant, and calls it again from time to time while the provider is online (RECOMMENDED: at most once a day) to learn of new relays.
+- **A new grant, a new mailbox.** When the consumer pairs again, the new grant gets a mailbox of its own, with a new `key`, and the provider stops reading the old one ([Reading a mailbox](#reading-a-mailbox)). The same holds after the user revokes a grant.
+- A provider that cannot keep a mailbox at the moment, for example because it reaches no relay, answers `UNAVAILABLE` with `reason: "no-mailbox"`. The consumer then adds cards only while the provider is online.
 
 ### `form-link` (scope `contacts:form-link:create`, idempotent)
 
@@ -392,9 +423,60 @@ A provider MUST refuse, with `template-invalid`, a template that breaks any rule
 
 A provider SHOULD ship at least one neutral template of its own, like the example in [Format](#format), and the user adds others in the provider's settings, by link or by CID, or when a consumer asks ([`form-link`](#form-link-scope-contactsform-linkcreate-idempotent)). The user can remove a template at any time.
 
+## Mailboxes
+
+A mailbox lets a consumer hand over cards for [`add`](#add-scope-contactscardcreate-idempotent) while the address book is closed. The consumer leaves each card in it as a mail, sealed to the provider. A relay keeps the mailbox like any other database it replicates and reads nothing in it. The provider reads it when the address book opens, and adds the cards as if `add` had sent them. A mailbox carries cards to the address book only: the provider never writes into it, so a consumer gets no answer through it.
+
+### The database
+
+A mailbox is an [OrbitDB][orbitdb] database of type `events`, opened by its `name` with the `ipfs` access controller and `write: ["*"]`: any identity may append an entry. Opened this way, it has the same `address` on every peer; a consumer checks that it gets the `address` of the `mailbox` answer. A relay needs to know nothing about this extension to keep it.
+
+### A mail
+
+Every entry of a mailbox is one mail:
+
+```json
+{ "v": 1, "enc": "…", "ct": "…" }
+```
+
+| Field | Rule |
+|-------|------|
+| `v` | `1`. |
+| `enc` | The encapsulated key of HPKE: 1120 bytes, base64url without padding. |
+| `ct` | The ciphertext of HPKE, base64url without padding. |
+
+A mail is sealed with HPKE ([RFC 9180][rfc9180]) in the mode `mode_psk`, with the KEM X-Wing ([X-Wing][xwing], `0x647a`), the KDF HKDF-SHA256 (`0x0001`) and the AEAD AES-256-GCM (`0x0002`), single-shot:
+
+- the recipient's public key is `recipient`;
+- `psk` is the mailbox key (`key`, 32 bytes), and `psk_id` is the UTF-8 bytes of `address`;
+- `info` is the UTF-8 bytes of `ucep/contacts/mailbox/v1`, and `aad` is empty;
+- the plaintext is the UTF-8 JSON of the arguments of `add`, `{ "id", "card" }`, as in [`add`](#add-scope-contactscardcreate-idempotent): one mail, one card.
+
+Only the provider's private key opens a mail. Only a holder of the mailbox key can make one that opens, and a mail moved into another mailbox does not open there, since `psk_id` names the mailbox. X-Wing combines ML-KEM-768 with X25519, so a mail stays sealed while either of them holds, also against a later quantum computer that would break X25519 alone. Implementations check their HPKE and X-Wing against the test vectors of [RFC 9180][rfc9180] and of [X-Wing][xwing].
+
+### Leaving a card
+
+The consumer:
+
+1. **Uses `add` when it can.** It leaves a card in the mailbox only when the provider is not online ([ucep.md §4.1](../ucep.md#41-catalogue-and-online-status)).
+2. **Checks the card first** against the rules of [`add`](#add-scope-contactscardcreate-idempotent): nobody answers a mail, and a card the provider refuses is dropped.
+3. **Writes the mail**: it opens the mailbox, connects to one of `relays`, appends the mail, and keeps the connection until the relay has replicated the entry. It writes with an OrbitDB identity made for this mailbox, not one it uses elsewhere, since every entry carries the identity that wrote it in clear.
+4. **Keeps the card until it knows the card arrived.** Once the provider is online again, the consumer sends `add` with the same `id`. The answer is the card's `ref`, and the provider adds nothing a second time ([`add`](#add-scope-contactscardcreate-idempotent), step 1), whether it had read the mail or not. After pairing again, the consumer sends that way, or through the new mailbox, every card it is not sure arrived.
+
+### Reading a mailbox
+
+The provider:
+
+1. **Reads the mailbox of every grant** that holds `contacts:card:create` and called `mailbox`, when the address book opens and while it is open, oldest entry first.
+2. **Skips**, without an answer, an entry that is not a mail, is larger than 48 KiB, or does not open with its private key, the grant's mailbox key and the mailbox's `address`.
+3. **Handles each mail as an `add` of that grant**: the same checks, the same known `id`s ([`add`](#add-scope-contactscardcreate-idempotent), step 1), the same hourly limit and the same mark. A card it refuses is dropped. It MAY tell its user that a card from that consumer was refused.
+4. **Keeps to the limit.** When the grant's limit is reached, it stops reading that mailbox and goes on once the limit allows. The mails wait in the mailbox until then.
+5. **Reads each entry once**, and SHOULD bound the work per mailbox (RECOMMENDED: at most 500 entries an hour), since anyone who learns `address`, the relay included, can append entries that do not open.
+6. **Stops reading the mailbox of a grant** that was revoked, replaced by pairing again, or no longer holds `contacts:card:create`. Mails left there are not added. The relay keeps them, sealed.
+
 ## When the address book is closed
 
-A consumer finds out whether the provider is online as for every extension ([ucep.md §4.1](../ucep.md#41-catalogue-and-online-status)). When it is offline, the consumer SHOULD tell its user that the address book has to be open, and MAY offer a button that opens the `publicUrl` of the provider's manifest, as kept in its catalogue, in a new tab, and then check the provider again. This helps when the address book runs in the same browser; on another device, the user opens it there. A consumer that has cards to [`add`](#add-scope-contactscardcreate-idempotent) keeps them meanwhile and sends them when the provider is online again.
+A consumer finds out whether the provider is online as for every extension ([ucep.md §4.1](../ucep.md#41-catalogue-and-online-status)). When it is offline, the consumer SHOULD tell its user that the address book has to be open, and MAY offer a button that opens the `publicUrl` of the provider's manifest, as kept in its catalogue, in a new tab, and then check the provider again. This helps when the address book runs in the same browser; on another device, the user opens it there. A consumer that has cards to [`add`](#add-scope-contactscardcreate-idempotent) leaves them in its mailbox ([Mailboxes](#mailboxes)), or, without one, keeps them meanwhile and sends them when the provider is online again.
 
 ## Limits
 
@@ -412,9 +494,11 @@ A consumer finds out whether the provider is online as for every extension ([uce
 | Extra field: `key`, `label`, value | 40, 60, 200 |
 | `add`: `id` | 64 characters from `[A-Za-z0-9_-]` |
 | `form-link`: `label`, `link` | 60, 2000 |
+| `mailbox`: `name`; `relays` | 100; 1 to 5, each 300 |
+| A mail | 48 KiB as JSON |
 | Template file | 32 KiB |
 
-With these limits a `search` answer stays below 20 KiB and a `get` answer or an `add` request below 32 KiB, also when every character takes four bytes in UTF-8, and every request is far smaller. **Every message of this extension therefore fits the 64 KiB of a limited (relayed) connection** ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections), [§11](../ucep.md#11-limits)): all commands work before a direct connection exists, no result is returned by reference, and the manifest states no `limits`. A direct connection would allow more, but nothing here needs it.
+With these limits a `search` answer stays below 20 KiB, a `get` answer or an `add` request below 32 KiB and a `mailbox` answer below 4 KiB, also when every character takes four bytes in UTF-8, and every request is far smaller. **Every message of this extension therefore fits the 64 KiB of a limited (relayed) connection** ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections), [§11](../ucep.md#11-limits)): all commands work before a direct connection exists, no result is returned by reference, and the manifest states no `limits`. A direct connection would allow more, but nothing here needs it.
 
 A provider keeps every answer within these limits. A card that holds more (more entries, longer text) is answered with the first entries of each kind and its texts shortened, and with `"truncated": true`. A card given to `add` is not shortened: over a limit, it is refused. A consumer checks the limits as it reads an answer, as for any result ([ucep.md §12](../ucep.md#12-security-considerations)).
 
@@ -427,6 +511,7 @@ Besides the UCEP error codes, `data` MAY carry `{ "field", "reason", "retryAfter
 | `INVALID_ARGUMENTS` | `unknown-card` | `get` with a `ref` that is unknown, removed or left out | search again |
 | `INVALID_ARGUMENTS` | `card-invalid` | `add` with a card that breaks a rule of [`add`](#add-scope-contactscardcreate-idempotent); `field` points at it | fix the card; not send it again unchanged |
 | `RATE_LIMITED` | `too-many-cards` | The grant added as many cards as the provider allows in an hour | keep the card and send it after `retryAfterMs` |
+| `UNAVAILABLE` | `no-mailbox` | `mailbox`: the provider cannot keep a mailbox at the moment, for example because it reaches no relay | add cards while the provider is online; ask again later |
 | `INVALID_ARGUMENTS` | `template-invalid` | The template breaks a rule of [Form templates](#form-templates), or its CID is not one the provider accepts | fix the template |
 | `INVALID_ARGUMENTS` | `template-declined` | The user declined the template for this grant | not ask again; tell its user |
 | `UNAVAILABLE` | `template-pending` | The provider is fetching the template or asking its user | repeat after `retryAfterMs`, with a new `requestId` |
@@ -442,18 +527,25 @@ Arguments outside the rules (a `query` of one character, a `limit` of 11) give `
 - **A grant opens the whole address book to a person.** A paired consumer can read the cards of family and friends as well as those of business contacts. That is why its user's DID is bound and shown before the user grants ([Pairing](#pairing)), and why the provider lists every grant with its last use and lets the user revoke it. The DID is attribution, not authentication: the grant still belongs to the consumer's PeerId ([ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional)).
 - **Cards left out stay out.** Neither command reveals that a card the provider leaves out exists ([Which cards](#which-cards)).
 - **`add` only adds, and tells nothing.** A consumer granted `contacts:card:create` can add cards, but not read, change or remove any, and its answer is the same whether or not a similar card exists, so it cannot use `add` to find out who is in the address book. Each card it adds carries its mark, so the user can find and remove the cards of one app; the hourly limit keeps an app from flooding the address book. Because the scope is optional in the grant ([Pairing](#pairing)), the user can connect an app to search and read without letting it add.
+- **What a relay learns from a mailbox.** It cannot open the mails. It sees the mailbox's address, when mails arrive and how large they are, and the identity and PeerId that wrote them; the mailbox's name says nothing about the user. A relay deletes nothing, so the mails stay with it, sealed with X-Wing ([A mail](#a-mail)).
+- **The mailbox key lets its holder write, not read.** Whoever learns `key` and `address` can leave cards that the provider adds under the grant's mark and limit, until the user revokes the grant or the consumer pairs again. They cannot open mails already left, since that takes the provider's private key. A consumer keeps the mailbox key as it keeps its grant, and MUST NOT log it.
+- **The provider's private key opens every mail** sealed to it. A provider keeps it as it keeps the address book's other keys.
 - **A form link can write one card, and nothing else.** Whoever holds it, until it is used or expires, can add one card to the address book, but cannot read any. Consumers send links by e-mail or messenger, which others may read ([ucep-auth.md §12.1](../ucep-auth.md#121-remote-invitations-and-e-mail)); single use, the expiry, the user's list of open links and the card's mark of where it came from limit the harm. The form page shows the inviter's own card to whoever holds the link.
 - **The consumer learns nothing from the form.** It learns neither whether nor when the form was filled in; it finds the new card by `search` like any other.
 - **Templates are public, fixed and untrusted.** Anyone with its CID can fetch a template, so it MUST NOT carry personal data. Its CID keeps it from changing after the user added it. Its strings are shown as text only, its single URL is opened only on a click, and it can hold no images, styles or scripts. A pattern can be written to make a matcher work for a very long time: a provider SHOULD match patterns, on the form page and when the card arrives, where a runaway match cannot block it, for example in a worker it stops after 100 ms, and count a stopped match as failed.
 - **A template can ask for anything a text field can hold.** The user sees every field and extra field before adding a template, with the app that asks for it.
-- **Cards from forms and from `add` are untrusted input**, checked when they arrive ([The form page](#the-form-page), [`add`](#add-scope-contactscardcreate-idempotent)); so are the consumer's other arguments, and, for the consumer, every answer ([ucep.md §12](../ucep.md#12-security-considerations)). A provider shows their strings as text only.
+- **Cards from forms, from `add` and from mailboxes are untrusted input**, checked when they arrive ([The form page](#the-form-page), [`add`](#add-scope-contactscardcreate-idempotent), [Reading a mailbox](#reading-a-mailbox)); so are the consumer's other arguments, and, for the consumer, every answer ([ucep.md §12](../ucep.md#12-security-considerations)). A provider shows their strings as text only.
 
 ## Changes
 
+- **0.3.0**: [`mailbox`](#mailbox-scope-contactscardcreate) and [Mailboxes](#mailboxes): a consumer hands over cards while the address book is closed. It leaves them in an OrbitDB database on a relay, sealed to the provider with HPKE and X-Wing, and bound to its grant by a mailbox key made for that grant. The description of `contacts:card:create` says so. Additive: a 0.2.0 consumer keeps working against a 0.3.0 provider. A grant of `contacts:card:create` made under 0.2.0 may call `mailbox` without pairing again.
 - **0.2.0**: `add`, with the scope `contacts:card:create`; a provider MAY grant fewer scopes than requested, and pairing again replaces the grant ([Pairing](#pairing)). Additive: a 0.1.0 consumer keeps working against a 0.2.0 provider ([ucep.md §3](../ucep.md#3-protocol-id)). A consumer paired under 0.1.0 pairs again to get `contacts:card:create`.
 
 [iso3166]: https://www.iso.org/iso-3166-country-codes.html
 [rfc6901]: https://www.rfc-editor.org/info/rfc6901
+[rfc9180]: https://www.rfc-editor.org/info/rfc9180
+[xwing]: https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/
+[orbitdb]: https://github.com/orbitdb/orbitdb
 [bcp47]: https://www.rfc-editor.org/info/bcp47
 [wcag-contrast]: https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio
 [whatwg-url]: https://url.spec.whatwg.org/
