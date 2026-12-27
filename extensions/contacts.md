@@ -280,7 +280,7 @@ Result:
 {
   "name": "ucep/contacts/mailbox/9Qk4c2Rx7LpT0vWm3sYb",
   "address": "/orbitdb/zdpuAx3s6qE9gYbYxwq2TxQ7m5b4fJkLsVwBn8cR1tH2pUoZe",
-  "key": "q3V9mX0aB7cD2eF5gH8iJ1kL4mN6oP9qR2sT5uV8wXy",
+  "key": "q3V9mX0aB7cD2eF5gH8iJ1kL4mN6oP9qR2sT5uV8wXw",
   "recipient": "j4Kd…",
   "relays": ["/dns4/relay.example.org/tcp/443/wss/p2p/12D3KooWRRTABGpNfhK6AsTtgKunE3UDqZD4wTt7S7kheKr3kXtL"]
 }
