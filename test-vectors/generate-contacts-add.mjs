@@ -248,6 +248,7 @@ refused('id-dot', 'A dot in the id.', 'id-invalid', variant(MINIMAL, (v) => { v.
 refused('id-number', 'An id as a JSON number.', 'id-invalid', variant(MINIMAL, (v) => { v.id = 42; }));
 refused('card-ref', 'The card carries a ref.', 'unknown-member', variant(MINIMAL, (v) => { v.card.ref = 'k2v8d3f1q9'; }));
 refused('card-truncated', 'The card carries truncated.', 'unknown-member', variant(MINIMAL, (v) => { v.card.truncated = true; }));
+refused('card-apps', 'The card carries apps, which only its owner sets.', 'unknown-member', variant(MINIMAL, (v) => { v.card.apps = [{ link: 'web+ucep:peer?v=1&peer=12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie&ext=invoice', label: 'Invoices' }]; }));
 refused('card-unknown-member', 'A member The card does not list.', 'unknown-member', variant(MINIMAL, (v) => { v.card.birthday = '1970-01-01'; }));
 refused('card-without-name', 'Only an e-mail address.', 'card-without-name', { id: 'c-1', card: { emails: [{ label: 'work', value: 'erika@example.org' }] } });
 refused('card-blank-names', 'Name and organization of white space only.', 'card-without-name', { id: 'c-1', card: { name: ' ', organization: ' ' } });

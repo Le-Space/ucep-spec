@@ -120,7 +120,7 @@ Vectors for the [`add`](../extensions/contacts.md#add-scope-contactscardcreate-i
 | `rule`, `at` | For a refused one: the rule it breaks, and the JSON Pointer the error's `field` names |
 | `reason` | `card-invalid` when `at` points into the card; absent for `id` and members beside it |
 
-As for the templates, `rule` is for people, and each refused vector breaks one rule only. The accepted ones pin the edges: empty strings that count as absent, trimming before a limit, 100 characters outside the BMP, an id of 64 characters, five entries of each kind and ten extra fields, `XK`. The refused ones change one thing each: the arguments, the id, members the card does not have (`ref` and `truncated` among them), a card without a name, lengths, control characters, lists, addresses, labels, values, e-mail addresses, countries and extra keys.
+As for the templates, `rule` is for people, and each refused vector breaks one rule only. The accepted ones pin the edges: empty strings that count as absent, trimming before a limit, 100 characters outside the BMP, an id of 64 characters, five entries of each kind and ten extra fields, `XK`. The refused ones change one thing each: the arguments, the id, members the card does not have (`ref`, `truncated` and `apps` among them), a card without a name, lengths, control characters, lists, addresses, labels, values, e-mail addresses, countries and extra keys.
 
 ### `sequences`
 
