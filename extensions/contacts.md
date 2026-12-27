@@ -2,11 +2,11 @@
 
 | Extension ID | Version | Status | Scopes |
 |--------------|---------|--------|--------|
-| `contacts` | 0.3.0 | Working Draft | yes |
+| `contacts` | 0.4.0 | Working Draft | yes |
 
-Protocol ID: `/uc/extension/contacts/0.3.0`
+Protocol ID: `/uc/extension/contacts/0.4.0`
 
-An address book offers this extension so that other apps can use the cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, **adds** a card its user typed in, also while the address book is closed, through a **mailbox** on a relay, and asks for a one-time **form link** through which a new contact adds their own card to the address book. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
+An address book offers this extension so that other apps can use the cards in it: a consumer **searches** the cards as its user types, takes over the **card** its user picks, **adds** a card its user typed in, also while the address book is closed, through a **mailbox** on a relay, asks for a one-time **form link** through which a new contact adds their own card to the address book, and sees which **apps** the user's contacts show the user, so that it can offer to work with them. The form is made from a **form template** the consumer publishes and the address book's user adds once; its format is part of this extension ([Form templates](#form-templates)).
 
 The address book answers only while it is open ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections)). It is not a server, and this extension gives a consumer no way to read cards while it is closed. A consumer can still hand over new cards meanwhile: it leaves them, sealed, in a mailbox on a relay, and the address book adds them when it opens ([Mailboxes](#mailboxes)).
 
@@ -22,6 +22,7 @@ consumer                                     address book (provider), open in a 
   "New contact by link"    ── form-link ─────▶  a one-time link to a form made from a template
                                                   └─▶ the new contact opens it, fills it in and saves:
                                                       their card is in the address book, and search finds it
+  "Your contacts' apps"    ── apps ──────────▶  the apps the cards show: contact, provider link, label
 ```
 
 ## Terms
@@ -40,6 +41,7 @@ consumer                                     address book (provider), open in a 
 | `contacts:card:read` | Read any card in your address book in full: name, organization, title, addresses, e-mail addresses, phone numbers and extra fields. |
 | `contacts:card:create` | Add new cards to your address book, also while it is closed: they wait sealed on a relay until it opens. It cannot change or remove a card, and every card it adds is marked with its name. |
 | `contacts:form-link:create` | Create one-time links to a form, made from a form template you added, through which someone can add their card to your address book. |
+| `contacts:app:read` | See which apps your contacts show you, with your contacts' names, so that your apps can offer to work with theirs. |
 
 A grant for `contacts:card:read` covers every card, not only the ones the user picked ([Security and privacy](#security-and-privacy)).
 
@@ -58,7 +60,7 @@ A consumer pairs in either mode of [ucep-auth.md](../ucep-auth.md) and MUST bind
 
 ## Which cards
 
-`search` and `get` answer every card in the address book, also those of family and friends: the scopes' descriptions say so, and the user grants them to a person they have seen. A provider MAY leave cards out, for example the user's own card, or cards its user hid from apps. It then leaves them out of `search` and `get` alike, and `get` answers the `ref` of such a card exactly as it answers an unknown one. When the user hides a card, `search` and `get` stop answering it at once.
+`search` and `get` answer every card in the address book, also those of family and friends: the scopes' descriptions say so, and the user grants them to a person they have seen. A provider MAY leave cards out, for example the user's own card, or cards its user hid from apps. It then leaves them out of `search`, `get` and [`apps`](#apps-scope-contactsappread) alike, and `get` answers the `ref` of such a card exactly as it answers an unknown one. When the user hides a card, these commands stop answering it at once.
 
 ## The card
 
@@ -100,6 +102,26 @@ A consumer pairs in either mode of [ucep-auth.md](../ucep-auth.md) and MUST bind
 - **Strings** are given as the card holds them, in the card's own language, in Unicode NFC, without control characters. Other languages a card may keep are not part of this version.
 
 **`ref`** is opaque: at most 64 characters from `[A-Za-z0-9_-]`. It MUST stay the same for a card across restarts and after the card is edited, and SHOULD be the same on every device that holds the same address book, so that a consumer can keep it and refresh the card later with `get`. A `ref` is never given to another card, also not after its card was removed. A provider SHOULD derive it, for example from a hash of the card's identifier in the address book, rather than expose an identifier that means something elsewhere, such as a contact's key. A consumer keeps a `ref` together with the provider it came from.
+
+## Apps on a card
+
+A card in the address book MAY carry `apps`: the apps its owner shows the user, so that the user's own apps can offer to work with them.
+
+```json
+"apps": [
+  { "link": "web+ucep:peer?v=1&peer=12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie&addr=%2Fdns4%2Frelay.example.org%2Ftcp%2F443%2Fwss%2Fp2p%2F12D3KooWRRTABGpNfhK6AsTtgKunE3UDqZD4wTt7S7kheKr3kXtL%2Fp2p-circuit&ext=invoice", "label": "Invoices" }
+]
+```
+
+| Field | Rule |
+|-------|------|
+| `link` | A provider link ([ucep.md §4.2](../ucep.md#42-adding-a-provider-by-peerid)) in its `web+ucep:peer?…` form, not wrapped in an `https:` URL, that names at least one extension in `ext`. Printable ASCII, at most 1000 characters. |
+| `label` | The app's name, as the card's owner gave it: 1 to 60 characters. |
+
+- **Its owner chooses.** Which apps a card shows, and to whom, is up to the card's owner, as for every other field of the card. A card in the user's address book therefore carries the apps that this contact shows the user, and the user's own card the apps the user chose to show.
+- **At most 8 entries**, each `link` once. A provider answers only entries that keep to these rules. It leaves out, without an error, an entry whose `link` is not such a provider link (another scheme, a `peer` that is not a valid PeerId, an `ext` that is missing or not an extension ID, too long) or whose `label` breaks its rule, and every entry past the eighth.
+- **Only through [`apps`](#apps-scope-contactsappread).** In this version `search` and `get` do not return `apps`, so that `contacts:card:read` does not tell who uses which app. Nor can a consumer set `apps`: it is not one of the members [The card](#the-card) lists, so `add`, and with it a mailbox, refuses a card that has it ([`add`](#add-scope-contactscardcreate-idempotent)), and a form saves only the fields its template asks for ([The form page](#the-form-page)).
+- **Where the entries of the user's own card come from** (informative). The address book knows the apps paired with it by their PeerIds. It reads their manifests as any consumer does ([ucep.md §4](../ucep.md#4-discovery)) and offers its user those that serve an extension themselves, each with a provider link made from its PeerId, its addresses and the extension IDs. Nothing goes onto a card that the user did not choose.
 
 ## Commands
 
@@ -152,6 +174,49 @@ Result: the card, as in [The card](#the-card).
 
 A consumer MUST call `get` only for a card its user picked, or to refresh a card it keeps. An unknown `ref`, the `ref` of a removed card and the `ref` of a card the provider leaves out ([Which cards](#which-cards)) all give `INVALID_ARGUMENTS` with `field: "ref"` and `reason: "unknown-card"`, never a hint that the card exists.
 
+### `apps` (scope `contacts:app:read`)
+
+Lists the apps that the cards in the address book show ([Apps on a card](#apps-on-a-card)).
+
+Arguments:
+
+```json
+{ "ext": "invoice", "limit": 20 }
+```
+
+| Field | Rule |
+|-------|------|
+| `ext` | An extension ID ([ucep.md §3](../ucep.md#3-protocol-id)): only entries whose `link` names it in `ext`. OPTIONAL; without it, every entry. |
+| `limit` | 1 to 20. OPTIONAL, default 20. |
+| `after` | The `next` of the previous answer, to read on. OPTIONAL. |
+
+Result:
+
+```json
+{
+  "apps": [
+    { "ref": "k2v8d3f1q9", "name": "Erika Mustermann", "link": "web+ucep:peer?v=1&peer=12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie&ext=invoice", "label": "Invoices" }
+  ],
+  "next": "Qm9vazI"
+}
+```
+
+| Field | Rule |
+|-------|------|
+| `apps` | At most `limit` entries, one for each app on a card: the card's `ref`, its `name` (or, when it has none, its `organization`), and the entry's `link` and `label`. No entry gives an empty list, not an error. The user's own card is left out: its apps are the user's own. |
+| `next` | Present when more entries follow: at most 64 characters from `[A-Za-z0-9_-]`, opaque, to pass as `after`. |
+
+- The provider keeps the same order from page to page. When cards change while a consumer reads on, it may see an entry twice or miss one. An `after` the provider no longer knows gives `INVALID_ARGUMENTS` with `field: "/after"`, and the consumer starts again without it.
+- A provider SHOULD answer at most 100 calls of `apps` per grant an hour (RECOMMENDED), and further calls with `RATE_LIMITED`, `reason: "too-many-requests"` and `retryAfterMs`.
+
+The consumer:
+
+1. **Treats every entry as a candidate**, not as a fact. It confirms the app by identify and by the manifest of the peer itself before it shows the app as available ([ucep.md §4](../ucep.md#4-discovery)).
+2. **Checks only while its user looks** at the overview of these apps, and each peer at most once per 60 seconds ([ucep.md §4.1](../ucep.md#41-catalogue-and-online-status)).
+3. **Shows each app as an offer with the contact's name**, for example "Erika Mustermann shows you Invoices", once confirmed with the manifest's `name` beside `label`, since `label` is what the contact wrote. It shows these strings as text only.
+4. **Pairs nothing by itself.** Its user starts a pairing, which runs as [ucep-auth.md](../ucep-auth.md) says. An entry is not an invitation.
+5. SHOULD NOT keep the answer longer than it shows the overview, and MUST NOT pass it on.
+
 ### `add` (scope `contacts:card:create`, idempotent)
 
 Adds a new card to the address book.
@@ -179,7 +244,7 @@ Arguments:
 
 The provider checks `card` as strictly as a card that arrives from a form ([The form page](#the-form-page)), and refuses it, without repairing it, when:
 
-- it has a member [The card](#the-card) does not list, `ref` and `truncated` included, or an entry has one;
+- it has a member [The card](#the-card) does not list, `ref`, `truncated` and `apps` included, or an entry has one;
 - it has none of `name`, `givenName`, `familyName` and `organization`;
 - a string is not a string, holds a control character or is longer than its [limit](#limits) after trimming. An empty string, or one of white space only, counts as absent;
 - a list has more entries than its limit, an address has nothing besides `label`, or an e-mail address, a phone number or an extra field has no `value`;
@@ -495,10 +560,12 @@ A consumer finds out whether the provider is online as for every extension ([uce
 | `add`: `id` | 64 characters from `[A-Za-z0-9_-]` |
 | `form-link`: `label`, `link` | 60, 2000 |
 | `mailbox`: `name`; `relays` | 100; 1 to 5, each 300 |
+| Apps on a card; `link`, `label` | 8; 1000, 60 |
+| `apps`: `limit`; `after` | 1 to 20; 64 characters from `[A-Za-z0-9_-]` |
 | A mail | 48 KiB as JSON |
 | Template file | 32 KiB |
 
-With these limits a `search` answer stays below 20 KiB, a `get` answer or an `add` request below 32 KiB and a `mailbox` answer below 4 KiB, also when every character takes four bytes in UTF-8, and every request is far smaller. **Every message of this extension therefore fits the 64 KiB of a limited (relayed) connection** ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections), [§11](../ucep.md#11-limits)): all commands work before a direct connection exists, no result is returned by reference, and the manifest states no `limits`. A direct connection would allow more, but nothing here needs it.
+With these limits a `search` answer stays below 20 KiB, a `get` answer or an `add` request below 32 KiB, an `apps` answer below 44 KiB and a `mailbox` answer below 4 KiB, also when every character takes four bytes in UTF-8, and every request is far smaller. **Every message of this extension therefore fits the 64 KiB of a limited (relayed) connection** ([ucep.md §5.1](../ucep.md#51-browser-mobile-and-relayed-connections), [§11](../ucep.md#11-limits)): all commands work before a direct connection exists, no result is returned by reference, and the manifest states no `limits`. A direct connection would allow more, but nothing here needs it.
 
 A provider keeps every answer within these limits. A card that holds more (more entries, longer text) is answered with the first entries of each kind and its texts shortened, and with `"truncated": true`. A card given to `add` is not shortened: over a limit, it is refused. A consumer checks the limits as it reads an answer, as for any result ([ucep.md §12](../ucep.md#12-security-considerations)).
 
@@ -511,6 +578,7 @@ Besides the UCEP error codes, `data` MAY carry `{ "field", "reason", "retryAfter
 | `INVALID_ARGUMENTS` | `unknown-card` | `get` with a `ref` that is unknown, removed or left out | search again |
 | `INVALID_ARGUMENTS` | `card-invalid` | `add` with a card that breaks a rule of [`add`](#add-scope-contactscardcreate-idempotent); `field` points at it | fix the card; not send it again unchanged |
 | `RATE_LIMITED` | `too-many-cards` | The grant added as many cards as the provider allows in an hour | keep the card and send it after `retryAfterMs` |
+| `RATE_LIMITED` | `too-many-requests` | `apps`: the grant called it as often as the provider allows in an hour | ask again after `retryAfterMs` |
 | `UNAVAILABLE` | `no-mailbox` | `mailbox`: the provider cannot keep a mailbox at the moment, for example because it reaches no relay | add cards while the provider is online; ask again later |
 | `INVALID_ARGUMENTS` | `template-invalid` | The template breaks a rule of [Form templates](#form-templates), or its CID is not one the provider accepts | fix the template |
 | `INVALID_ARGUMENTS` | `template-declined` | The user declined the template for this grant | not ask again; tell its user |
@@ -527,6 +595,10 @@ Arguments outside the rules (a `query` of one character, a `limit` of 11) give `
 - **A grant opens the whole address book to a person.** A paired consumer can read the cards of family and friends as well as those of business contacts. That is why its user's DID is bound and shown before the user grants ([Pairing](#pairing)), and why the provider lists every grant with its last use and lets the user revoke it. The DID is attribution, not authentication: the grant still belongs to the consumer's PeerId ([ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional)).
 - **Cards left out stay out.** Neither command reveals that a card the provider leaves out exists ([Which cards](#which-cards)).
 - **`add` only adds, and tells nothing.** A consumer granted `contacts:card:create` can add cards, but not read, change or remove any, and its answer is the same whether or not a similar card exists, so it cannot use `add` to find out who is in the address book. Each card it adds carries its mark, so the user can find and remove the cards of one app; the hourly limit keeps an app from flooding the address book. Because the scope is optional in the grant ([Pairing](#pairing)), the user can connect an app to search and read without letting it add.
+- **Who uses which app.** A paired consumer learns which of the user's contacts show which apps only with `contacts:app:read`, which the user grants apart from the other scopes; `search` and `get` do not tell.
+- **A card's apps are what its owner says.** The consumer confirms that the peer serves the extension, not that the app belongs to the contact: a card can name anyone's app. Pairing still needs the human on the provider's side ([ucep-auth.md](../ucep-auth.md)), so a wrong entry can at most lead the user to ask a stranger's app.
+- **Showing an app shows when it is open.** Whoever has an app's PeerId can find out whether the app is online ([ucep.md §12](../ucep.md#12-security-considerations)), also a contact who was removed later, for as long as the app keeps its PeerId. A new PeerId ends that, and with it the app's grants.
+- **Checking tells the app.** A consumer that checks a candidate dials it, so that app, and the relays on the way, learn the consumer's PeerId and when it looked. Hence the consumer checks only while its user looks.
 - **What a relay learns from a mailbox.** It cannot open the mails. It sees the mailbox's address, when mails arrive and how large they are, and the identity and PeerId that wrote them; the mailbox's name says nothing about the user. A relay deletes nothing, so the mails stay with it, sealed with X-Wing ([A mail](#a-mail)).
 - **The mailbox key lets its holder write, not read.** Whoever learns `key` and `address` can leave cards that the provider adds under the grant's mark and limit, until the user revokes the grant or the consumer pairs again. They cannot open mails already left, since that takes the provider's private key. A consumer keeps the mailbox key as it keeps its grant, and MUST NOT log it.
 - **The provider's private key opens every mail** sealed to it. A provider keeps it as it keeps the address book's other keys.
@@ -538,6 +610,7 @@ Arguments outside the rules (a `query` of one character, a `limit` of 11) give `
 
 ## Changes
 
+- **0.4.0**: [Apps on a card](#apps-on-a-card) and the command [`apps`](#apps-scope-contactsappread), with the scope `contacts:app:read`: a consumer sees which apps the user's contacts show the user, as candidates it confirms by identify and manifest, and pairs only when its user starts it. `search` and `get` do not return `apps`, and `add` refuses a card that carries it. Additive: a 0.3.0 consumer keeps working against a 0.4.0 provider. A consumer pairs again to get `contacts:app:read`.
 - **0.3.0**: [`mailbox`](#mailbox-scope-contactscardcreate) and [Mailboxes](#mailboxes): a consumer hands over cards while the address book is closed. It leaves them in an OrbitDB database on a relay, sealed to the provider with HPKE and X-Wing, and bound to its grant by a mailbox key made for that grant. The description of `contacts:card:create` says so. Additive: a 0.2.0 consumer keeps working against a 0.3.0 provider. A grant of `contacts:card:create` made under 0.2.0 may call `mailbox` without pairing again.
 - **0.2.0**: `add`, with the scope `contacts:card:create`; a provider MAY grant fewer scopes than requested, and pairing again replaces the grant ([Pairing](#pairing)). Additive: a 0.1.0 consumer keeps working against a 0.2.0 provider ([ucep.md §3](../ucep.md#3-protocol-id)). A consumer paired under 0.1.0 pairs again to get `contacts:card:create`.
 
