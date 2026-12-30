@@ -163,7 +163,7 @@ enum ErrorCode {
   PAIRING_DISABLED = 27;                  // in-band outside a pairing window, or mode not offered; also: the provider
                                           // offers sign-in and the PairRequest does not set signIn
   PAIRING_UNKNOWN = 28;                   // in-band: no such pending pairing for this peer
-  COMMITMENT_MISMATCH = 29;               // in-band: reveal does not match the commitment; also: a later request
+  COMMITMENT_MISMATCH = 29;               // in-band: step 2 does not match step 1; also: a later request
                                           // that is no repeat of the step-2 request
   DID_REQUIRED = 30;                      // pairing: the extension requires a bound DID (ucep-auth.md §9),
                                           // or the provider offers sign-in; there also for a WEBAUTHN didProof
@@ -181,7 +181,7 @@ enum ErrorCode {
 // ---------------------------------------------------------------- pairing (since 0.2)
 
 // Invitation mode: invitationId + proof.
-// In-band step 1: commitment only. In-band step 2: pairingId + nonce (+ did, didProof).
+// In-band step 1: commitment only, did stays empty. In-band step 2: pairingId + nonce (+ did, didProof).
 message PairRequest {
   string extensionId = 1;
   string invitationId = 2;                // invitation mode only
@@ -192,7 +192,8 @@ message PairRequest {
   DidProof didProof = 7;                  // required iff did is set; for a provider that offers sign-in, WEBAUTHN
                                           // with the UV flag, or RAW where the extension allows a RAW statement
   int64 timestamp = 8;
-  bytes commitment = 9;                   // in-band step 1: SHA-256(nonceC)
+  bytes commitment = 9;                   // in-band step 1: SHA-256(nonceC || did) at a provider that offers
+                                          // sign-in, SHA-256(nonceC) at any other (ucep-auth.md §5.2)
   bytes nonce = 10;                       // in-band step 2: nonceC, 32 bytes
   string pairingId = 11;                  // in-band step 2
 

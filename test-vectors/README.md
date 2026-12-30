@@ -5,7 +5,7 @@ Deterministic vectors, each written by its generator. Only Node 22 built-ins are
 | File | Generator | Covers |
 |------|-----------|--------|
 | [`pairing-v1.json`](./pairing-v1.json) | `node test-vectors/generate.mjs` | The pairing of [`ucep-auth.md`](../ucep-auth.md) |
-| [`sign-in-v1.json`](./sign-in-v1.json) | `node test-vectors/generate-sign-in.mjs` | Signing in ([`ucep-auth.md`](../ucep-auth.md), revision 3): the statement, the proofs of a sign-in, the proofs of a replacement and the DID proof of a pairing with a provider that offers sign-in; reads the keys and transcripts of `pairing-v1.json` |
+| [`sign-in-v1.json`](./sign-in-v1.json) | `node test-vectors/generate-sign-in.mjs` | Signing in ([`ucep-auth.md`](../ucep-auth.md), revision 3): the statement, the proofs of a sign-in, the proofs of a replacement, and the DID proof and the commitment of a pairing with a provider that offers sign-in; reads the keys and transcripts of `pairing-v1.json` |
 | [`form-templates-v1.json`](./form-templates-v1.json) | `node test-vectors/generate-form-templates.mjs` | The form templates of the [`contacts`](../extensions/contacts.md#form-templates) extension |
 | [`contacts-add-v1.json`](./contacts-add-v1.json) | `node test-vectors/generate-contacts-add.mjs` | The [`add`](../extensions/contacts.md#add-scope-contactscardcreate-idempotent) command of the `contacts` extension; reads the countries of `form-templates-v1.json` |
 
@@ -43,7 +43,7 @@ Cases: `granted`, `granted-with-did`; `wrong-consumer-peer` (proof made with the
 | Field | Meaning |
 |-------|---------|
 | `pairingId` | Chosen by the provider in its answer to step 1 |
-| `nonceCHex`, `commitmentHex` | Consumer nonce and `SHA-256(nonceC)` sent in step 1 |
+| `nonceCHex`, `commitmentHex` | Consumer nonce and `SHA-256(nonceC)` sent in step 1. That is the commitment at a provider that does not offer sign-in; for one that does see [`commitments`](#commitments) |
 | `noncePHex` | Provider nonce, sent in the answer to step 1 |
 | `revealedNonceHex` | The nonce the consumer reveals in step 2 |
 | `transcript`, `transcriptHex`, `transcriptHashHex`, `sas` | The nine-line in-band transcript and its SAS, present when the reveal is valid |
@@ -58,11 +58,11 @@ Cases: `in-band-sas`, `in-band-sas-with-did`, `in-band-commitment-mismatch` (the
 2. Build the invitation URI from the `invitation` fields and compare it with `invitation`; parse it and get the same fields back.
 3. Invitation mode, as the consumer: build the transcript, compare `transcriptHex`, `proofHex`, `transcriptHashHex`, `sas` and `didSignatureHex` (Ed25519 is deterministic, so signatures match byte for byte).
 4. Invitation mode, as the provider: rebuild the transcript with `connectionConsumerPeerId`, run the checks of §5.1 in order at time `now`, and compare the outcome with `expected`.
-5. In-band mode: check `SHA-256(revealedNonce) = commitment`, then build the transcript and compare `transcriptHashHex` and `sas`.
+5. In-band mode, as a provider that does not offer sign-in: check `SHA-256(revealedNonce) = commitment`, then build the transcript and compare `transcriptHashHex` and `sas`.
 
 ## Signing in: `sign-in-v1.json`
 
-Vectors for the statement (§6.2), the three proofs of a sign-in (§6.3), the two proofs of a replacement (§4, §5.3) and the DID proof of a pairing with a provider that offers sign-in (§9) of [`ucep-auth.md`](../ucep-auth.md). The generator carries a reference implementation of the rules (`checkStatement`, `providerFirst`, `consumerChecks`, `providerSecond`, `providerReplaces`, `consumerAfterGranted`, `checkDidProof`). It asserts that every vector gets the outcome it is written for, and that every refused statement breaks the rule it names. All keys, nonces and secrets are derived from fixed labels with SHA-256 and are **for testing only**.
+Vectors for the statement (§6.2), the three proofs of a sign-in (§6.3), the two proofs of a replacement (§4, §5.3), and the DID proof (§9) and the in-band commitment (§5.2) of a pairing with a provider that offers sign-in, all of [`ucep-auth.md`](../ucep-auth.md). The generator carries a reference implementation of the rules (`checkStatement`, `providerFirst`, `consumerChecks`, `providerSecond`, `providerReplaces`, `consumerAfterGranted`, `checkDidProof`, `checkReveal`). It asserts that every vector gets the outcome it is written for, and that every refused statement breaks the rule it names. All keys, nonces and secrets are derived from fixed labels with SHA-256 and are **for testing only**.
 
 A statement proof is `WEBAUTHN` with the UV flag, or `RAW` where the document of the extension allows it ([ucep-auth.md §6.2](../ucep-auth.md#62-the-statement)). Every vector says in `rawStatementAllowed` what its extension allows. The `WEBAUTHN` proofs are assertions of a P-256 passkey, signed with the deterministic nonce of RFC 6979 so that every run of the generator gives the same bytes. The `RAW` proofs are Ed25519, as the DID proofs of `pairing-v1.json` are. A `RAW` proof with a P-256 key and the limit of 4 KiB are left to the tests of an implementation. A `WEBAUTHN` proof counts only from a P-256 key ([ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional)).
 
@@ -139,6 +139,18 @@ The DID proof of a pairing, as the provider checks it (§9; §5.1 checks 6 and 7
 
 Cases: `user-verified` and `user-present-only`, each with an invitation and in-band; `user-present-only-without-sign-in` (the same proof passes where sign-in is not offered); `verified-not-present` and `no-flags`; `proof-of-another-pairing`; `statement-as-did-proof` (a statement is not the proof of a pairing); `webauthn-with-ed25519-key` (`WEBAUTHN` is defined for P-256 only); `raw-not-allowed` and `raw-allowed`; `unknown-format`; `no-did`.
 
+### `commitments`
+
+Step 2 of an in-band pairing at a provider that offers sign-in: the nonce and the DID against the commitment of step 1 (§5.2, check 2), and whether there is a DID (check 3). The nonce and the DID are those of `in-band-sas-with-did` in `pairing-v1.json`, whose transcript and `sas` hold here as well.
+
+| Field | Meaning |
+|-------|---------|
+| `nonceCHex`, `commitmentHex` | The consumer's nonce, and the commitment it sent in step 1: `SHA-256(nonceC ‖ did)` over the 32 bytes and the UTF-8 of the DID |
+| `revealedNonceHex`, `revealedDid` | What step 2 carries; `revealedDid` is `null` when it carries no DID |
+| `expected` | `PASSES`, `COMMITMENT_MISMATCH` or `DID_REQUIRED` |
+
+Cases: `did-committed`; `another-did`; `committed-to-nonce-only` (the commitment for a provider that does not offer sign-in); `did-left-out`; `no-did` (the commitment matches, the DID is missing); `nonce-too-long` (the same bytes cut elsewhere: a nonce is 32 bytes).
+
 ### Checking a sign-in implementation
 
 1. For each of `statements`, check `statementHex` with `proof`, at an extension that allows a `RAW` statement or not as `rawStatementAllowed` says, for a connection from `connectionConsumerPeerId` at time `now`, and compare `expected`. As the consumer, build the accepted statements from their lines and compare `statementHex` and `statementHashHex`, and for a `RAW` proof also `signatureHex` (Ed25519 is deterministic). An ECDSA signature differs from run to run unless the signer follows RFC 6979, and a passkey does not: an implementation checks the `WEBAUTHN` proofs here and does not compare its own with them.
@@ -146,6 +158,7 @@ Cases: `user-verified` and `user-present-only`, each with an invitation and in-b
 3. For each of `signIns`, as the consumer: build `ask` and `proofAHex`; check `proofPHex` of `answer` and compare `expectedConsumer`; build `proofCHex` (in `wrong-proof-c` and `proof-c-over-another-statement` it is wrong on purpose).
 4. For each of `replacements`, as the provider: check `replaceProofHex` for `replaceGrantId` in a pairing with `transcript`, compare `expected`, and compare `replacedProofHex` where the outcome is `REPLACED`. As the consumer: build `replaceProofHex` (in `wrong-replace-proof`, `replace-proof-from-another-pairing` and `another-grant-of-the-same-did` it is wrong on purpose), then check `replacedProofHex` for `newGrantId` and compare `expectedConsumer`.
 5. For each of `didProofs`, as a provider that offers sign-in or not as `providerOffersSignIn` says: check `did` and `didProof` over `transcriptHashHex`, and compare `expected`. The signatures of a passkey are not compared, as above.
+6. For each of `commitments`, as a provider that offers sign-in: check `revealedNonceHex` and `revealedDid` against `commitmentHex`, and compare `expected`. As the consumer: compute `commitmentHex` of `did-committed` from `nonceCHex` and `revealedDid`.
 
 ## Form templates: `form-templates-v1.json`
 

@@ -1,6 +1,6 @@
 {
   "version": "ucep-sign-in-v1",
-  "spec": "ucep-auth.md §2.1, §4, §5.3, §6.2, §6.3, §9",
+  "spec": "ucep-auth.md §2.1, §4, §5.2, §5.3, §6.2, §6.3, §9",
   "pairing": "provider, consumer and consumerDid are the keys of pairing-v1.json; the replacements and the DID proofs use its transcripts",
   "keys": {
     "provider": {
@@ -1790,6 +1790,62 @@
       "transcriptHashHex": "7eed9cb4727ed5e4a445c56082b3b75c12b3803e7ff820107cdc8cfe302bcaca",
       "didProof": null,
       "expected": "DID_REQUIRED"
+    }
+  ],
+  "commitments": [
+    {
+      "name": "did-committed",
+      "description": "The commitment covers nonceC and the DID that step 2 carries.",
+      "nonceCHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "commitmentHex": "eb8d4d1aaa27496e225bc724cbcecc9fe732f3d9a0a9f12cbc9a9225fe6a3d75",
+      "revealedNonceHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "revealedDid": "did:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "expected": "PASSES"
+    },
+    {
+      "name": "another-did",
+      "description": "Step 2 carries another DID than the one the commitment covers.",
+      "nonceCHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "commitmentHex": "eb8d4d1aaa27496e225bc724cbcecc9fe732f3d9a0a9f12cbc9a9225fe6a3d75",
+      "revealedNonceHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "revealedDid": "did:key:z6MkesUdcySVD5NjMFrG5KsdfEQVdKd4JwbUgAMfsearnbGK",
+      "expected": "COMMITMENT_MISMATCH"
+    },
+    {
+      "name": "committed-to-nonce-only",
+      "description": "The commitment of a provider that does not offer sign-in, SHA-256(nonceC), and a DID in step 2.",
+      "nonceCHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "commitmentHex": "93bce1a465a807c2a4950936824895c6c156cca3c1863ab51f2f4dabf16b27bf",
+      "revealedNonceHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "revealedDid": "did:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "expected": "COMMITMENT_MISMATCH"
+    },
+    {
+      "name": "did-left-out",
+      "description": "The commitment covers a DID, and step 2 carries none.",
+      "nonceCHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "commitmentHex": "eb8d4d1aaa27496e225bc724cbcecc9fe732f3d9a0a9f12cbc9a9225fe6a3d75",
+      "revealedNonceHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "revealedDid": null,
+      "expected": "COMMITMENT_MISMATCH"
+    },
+    {
+      "name": "no-did",
+      "description": "No DID in either step. The commitment matches; the pairing needs a DID.",
+      "nonceCHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "commitmentHex": "93bce1a465a807c2a4950936824895c6c156cca3c1863ab51f2f4dabf16b27bf",
+      "revealedNonceHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "revealedDid": null,
+      "expected": "DID_REQUIRED"
+    },
+    {
+      "name": "nonce-too-long",
+      "description": "The bytes that were committed to, cut one byte later: a nonce of 33 bytes and the rest of the DID.",
+      "nonceCHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b",
+      "commitmentHex": "eb8d4d1aaa27496e225bc724cbcecc9fe732f3d9a0a9f12cbc9a9225fe6a3d75",
+      "revealedNonceHex": "f2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b64",
+      "revealedDid": "id:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "expected": "COMMITMENT_MISMATCH"
     }
   ]
 }

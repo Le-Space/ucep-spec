@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Deterministic test vectors for signing in (ucep-auth.md, wire revision 3): the statement
-// (§6.2), the three proofs of a sign-in (§6.3), the two proofs of a replacement (§4, §5.3) and
-// the DID proof of a pairing with a provider that offers sign-in (§9).
+// (§6.2), the three proofs of a sign-in (§6.3), the two proofs of a replacement (§4, §5.3), and
+// for a pairing with a provider that offers sign-in the DID proof (§9) and the commitment (§5.2).
 // Uses only Node 22 built-ins. Run: node test-vectors/generate-sign-in.mjs
 // Reads test-vectors/pairing-v1.json (keys and pairing transcripts) and writes
 // test-vectors/sign-in-v1.json next to this file.
 //
 // checkStatement, providerFirst, consumerChecks, providerSecond, providerReplaces,
-// consumerAfterGranted and checkDidProof below are a reference implementation of the rules. The generator asserts
+// consumerAfterGranted, checkDidProof and checkReveal below are a reference implementation of the rules. The generator asserts
 // that every vector gets the outcome it is written for, and that every refused statement breaks
 // exactly the rule it names.
 //
@@ -1098,6 +1098,62 @@ didProof({ name: 'unknown-format', description: 'A proof whose format the provid
 didProof({ name: 'no-did', description: 'A pairing without a DID.', pairingDid: null, expected: 'DID_REQUIRED' });
 assert.equal(didProofs.find((v) => v.name === 'raw-allowed').didProof.signatureHex, invitationVector.didSignatureHex);
 
+// --- the in-band commitment at a provider that offers sign-in (ucep-auth.md §5.2) -----------------
+// Every part of the transcript that the consumer chooses is fixed before it learns nonceP.
+const commitmentOf = (nonce, d) => sha256(Buffer.concat([nonce, utf8(d ?? '')]));
+// Of step 2: the nonce and the DID in check 2, and whether there is a DID in check 3.
+function checkReveal({ commitment, nonce, did: d }) {
+  if (nonce.length !== 32 || !same(commitmentOf(nonce, d), commitment)) return 'COMMITMENT_MISMATCH';
+  return d ? 'PASSES' : 'DID_REQUIRED';
+}
+
+const commitments = [];
+const inBandNonceC = unhex(inBandVector.nonceCHex);
+function commitment({ name, description, committed, revealedNonce = inBandNonceC, revealedDid = did, expected }) {
+  assert.equal(checkReveal({ commitment: committed, nonce: revealedNonce, did: revealedDid }), expected, name);
+  commitments.push({
+    name,
+    description,
+    nonceCHex: hex(inBandNonceC),
+    commitmentHex: hex(committed),
+    revealedNonceHex: hex(revealedNonce),
+    revealedDid,
+    expected,
+  });
+}
+commitment({ name: 'did-committed', description: 'The commitment covers nonceC and the DID that step 2 carries.', committed: commitmentOf(inBandNonceC, did), expected: 'PASSES' });
+commitment({
+  name: 'another-did',
+  description: 'Step 2 carries another DID than the one the commitment covers.',
+  committed: commitmentOf(inBandNonceC, did),
+  revealedDid: otherDid,
+  expected: 'COMMITMENT_MISMATCH',
+});
+commitment({
+  name: 'committed-to-nonce-only',
+  description: 'The commitment of a provider that does not offer sign-in, SHA-256(nonceC), and a DID in step 2.',
+  committed: sha256(inBandNonceC),
+  expected: 'COMMITMENT_MISMATCH',
+});
+commitment({
+  name: 'did-left-out',
+  description: 'The commitment covers a DID, and step 2 carries none.',
+  committed: commitmentOf(inBandNonceC, did),
+  revealedDid: null,
+  expected: 'COMMITMENT_MISMATCH',
+});
+commitment({ name: 'no-did', description: 'No DID in either step. The commitment matches; the pairing needs a DID.', committed: commitmentOf(inBandNonceC, null), revealedDid: null, expected: 'DID_REQUIRED' });
+commitment({
+  name: 'nonce-too-long',
+  description: 'The bytes that were committed to, cut one byte later: a nonce of 33 bytes and the rest of the DID.',
+  committed: commitmentOf(inBandNonceC, did),
+  revealedNonce: Buffer.concat([inBandNonceC, utf8(did.slice(0, 1))]),
+  revealedDid: did.slice(1),
+  expected: 'COMMITMENT_MISMATCH',
+});
+assert.equal(commitments.find((v) => v.name === 'committed-to-nonce-only').commitmentHex, inBandVector.commitmentHex);
+assert.deepEqual(commitmentOf(Buffer.concat([inBandNonceC, utf8(did.slice(0, 1))]), did.slice(1)), commitmentOf(inBandNonceC, did)); // only the length tells them apart
+
 // The five messages keyed with one grant secret never collide: each starts with its own word and a newline.
 const words = ['ask\n', 'provider\n', 'consumer\n', 'replace\n', 'replaced\n'];
 for (const a of words) for (const b of words) if (a !== b) assert.ok(!a.startsWith(b) && !b.startsWith(a), `${a} / ${b}`);
@@ -1114,7 +1170,7 @@ const passkeyEntry = (key) => ({
 });
 const out = {
   version: 'ucep-sign-in-v1',
-  spec: 'ucep-auth.md §2.1, §4, §5.3, §6.2, §6.3, §9',
+  spec: 'ucep-auth.md §2.1, §4, §5.2, §5.3, §6.2, §6.3, §9',
   pairing: 'provider, consumer and consumerDid are the keys of pairing-v1.json; the replacements and the DID proofs use its transcripts',
   keys: {
     provider: keyEntry(provider, providerPeer),
@@ -1132,7 +1188,8 @@ const out = {
   signIns,
   replacements,
   didProofs,
+  commitments,
 };
 const target = join(here, 'sign-in-v1.json');
 writeFileSync(target, JSON.stringify(out, null, 2) + '\n');
-console.log(`wrote ${target}: ${statements.length} statements, ${signIns.length} sign-ins, ${replacements.length} replacements, ${didProofs.length} DID proofs`);
+console.log(`wrote ${target}: ${statements.length} statements, ${signIns.length} sign-ins, ${replacements.length} replacements, ${didProofs.length} DID proofs, ${commitments.length} commitments`);

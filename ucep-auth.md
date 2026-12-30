@@ -210,13 +210,14 @@ Both PeerIds stand in the transcript, so both sides keep their PeerId for the mi
 
 A provider announces the modes it accepts in the manifest's `pairingModes`. A consumer MUST NOT use a mode that is not listed.
 
-Signing in is not a pairing mode, and it adds no value to `pairingModes`. A provider announces it with the manifest's `signIn` ([§6.1](#61-offering-sign-in)). At such a provider a pairing differs in five ways, each written out where it applies below:
+Signing in is not a pairing mode, and it adds no value to `pairingModes`. A provider announces it with the manifest's `signIn` ([§6.1](#61-offering-sign-in)). At such a provider a pairing differs in six ways, each written out where it applies below:
 
 1. The `PairRequest` sets `signIn`, which says that the consumer can sign in. A request without it is refused with `PAIRING_DISABLED`, before anything else is looked at.
 2. The pairing binds a DID that can sign in ([§2.1](#21-the-grant-secret), [§9](#9-binding-a-did-optional)). A request without `did`, or with a proof that no statement could have, is refused with `DID_REQUIRED`.
 3. `GRANTED` carries the `grantSecret` ([§2.1](#21-the-grant-secret)).
 4. The request MAY name the grant it replaces ([§5.3](#53-pairing-again-replacing-a-grant)).
 5. The pairing gives no session: after `GRANTED` the consumer signs in like on any other connection ([§6.4](#64-sessions)).
+6. In-band, the commitment of step 1 covers the DID beside `nonceC` ([§5.2](#52-in-band-without-an-invitation)).
 
 A consumer that can sign in sets `signIn` in every `PairRequest` it sends. A provider that does not offer sign-in ignores it.
 
@@ -264,11 +265,11 @@ In this mode the whole pairing runs over libp2p. The consumer found the provider
 ```
  Provider                                          Consumer
  human opens a pairing window ("allow apps to connect")
-                ◀── PairRequest {scopes, label, commitment = H(nonceC)} ──
+                ◀── PairRequest {scopes, label, commitment} ──────────────
  checks window, limits; picks nonceP
                 ─── PairResponse PENDING {pairingId, nonceP} ────────────▶
                 ◀── PairRequest {pairingId, nonceC, did?, didProof?} ─────
- checks H(nonceC) = commitment
+ computes the commitment again and compares
  shows label, PeerId, scopes, SAS                   shows SAS
                 ─── PairResponse PENDING {retryAfterMs} ─────────────────▶
  human compares the codes and approves   ···  consumer repeats the last request
@@ -277,7 +278,14 @@ In this mode the whole pairing runs over libp2p. The consumer found the provider
 
 **Pairing window.** A provider MUST accept in-band requests only while its human has explicitly opened a pairing window in the provider's UI. The window SHOULD close after at most 2 minutes and after the first pairing that is granted. Outside the window the provider answers `DENIED` with `PAIRING_DISABLED`. This keeps unsolicited pairing prompts from appearing on the provider.
 
-**Step 1: commitment.** The consumer draws a 32-byte random `nonceC` and sends `PairRequest` with `extensionId`, the requested `scopes`, a `label`, `commitment = SHA-256(nonceC)`, `signIn` if it can sign in, and **empty** `invitationId`, `proof`, `pairingId`, `nonce` and `did`.
+**Step 1: commitment.** The consumer draws a 32-byte random `nonceC` and sends `PairRequest` with `extensionId`, the requested `scopes`, a `label`, the `commitment`, `signIn` if it can sign in, and **empty** `invitationId`, `proof`, `pairingId`, `nonce` and `did`.
+
+```
+commitment = SHA-256(nonceC ‖ did)     // at a provider that offers sign-in
+commitment = SHA-256(nonceC)           // at a provider that does not, as in revision 2
+```
+
+`did` is the UTF-8 of the DID that the consumer sends in step 2, so at a provider that offers sign-in the consumer knows its DID before step 1. Every part of the transcript that the consumer chooses is then fixed before it learns `nonceP`. Which line applies follows from the provider alone: the provider goes by whether it offers sign-in, the consumer by `signIn` in the manifest, which it fetches on the connection of the pairing right before step 1, since one it kept from earlier may be out of date. `signIn` in the `PairRequest` does not decide it, since a consumer that can sign in sets that at every provider.
 
 The provider MUST check, in this order:
 
@@ -285,22 +293,23 @@ The provider MUST check, in this order:
 2. The pairing window is open → else `PAIRING_DISABLED`.
 3. Every requested scope is listed in the manifest's `scopes` → else `SCOPE_NOT_OFFERED`.
 4. There is no other pending in-band pairing for `connection.remotePeer`, and fewer than 3 pending in-band pairings in total → else `RATE_LIMITED`.
+5. Fewer than 10 in-band pairings were started in this window → else `RATE_LIMITED`. Every pairing that was answered with a `nonceP` counts, whatever became of it. The count begins again when the human opens a new window.
 
-It then draws a random `pairingId` (at least 128 bits) and a 32-byte random `nonceP`, stores `{pairingId, consumerPeerId = connection.remotePeer, commitment, nonceP, scopes, label}` for at most 2 minutes, and answers `PENDING` with `pairingId` and `nonce = nonceP`.
+It then draws a random `pairingId` (at least 128 bits) and a 32-byte random `nonceP`, stores `{pairingId, extensionId, consumerPeerId = connection.remotePeer, commitment, nonceP, scopes, label}` for at most 2 minutes, and answers `PENDING` with `pairingId` and `nonce = nonceP`.
 
 **Step 2: reveal.** The consumer sends `PairRequest` with `extensionId`, `pairingId`, the same `scopes`, `label` and `signIn` as in step 1, `nonce = nonceC`, optionally `did` and `didProof` ([§9](#9-binding-a-did-optional)) over the in-band transcript below, and optionally `replaceGrantId` and `replaceProof` ([§5.3](#53-pairing-again-replacing-a-grant)) over the same transcript.
 
 The provider MUST check, in this order, and drop the pending pairing at the first failure from check 2 on. A request that fails check 1 changes nothing:
 
-1. A pending pairing with this `pairingId` exists and belongs to `connection.remotePeer` → else `PAIRING_UNKNOWN`.
-2. `SHA-256(nonce)` equals the stored `commitment`, and `scopes` and `label` equal the stored ones; at a provider that offers sign-in, `signIn` is set as in step 1 → else `COMMITMENT_MISMATCH`.
+1. A pending pairing with this `pairingId` exists and belongs to `connection.remotePeer` and this `extensionId` → else `PAIRING_UNKNOWN`.
+2. `nonce` is 32 bytes long; the commitment, computed as in step 1 from the `nonce` and the `did` of this request, equals the stored one; `label` equals the stored one, and so do the `scopes` as a list, the same strings in the same order; and at a provider that offers sign-in, `signIn` is set as in step 1 → else `COMMITMENT_MISMATCH`. A missing `did` is the empty string here, so a consumer that committed without a DID meets the next check.
 3. If the extension requires a DID, or the provider offers sign-in, `did` is set; and at a provider that offers sign-in `didProof` is neither `WEBAUTHN` without the UV flag, nor `RAW` where the extension's document allows no `RAW` statement ([§9](#9-binding-a-did-optional)) → else `DID_REQUIRED`.
 4. If `did` is set, `didProof` verifies → else `DID_SIGNATURE_INVALID`.
 5. If `replaceGrantId` is set, the three conditions of [§5.3](#53-pairing-again-replacing-a-grant) hold → else `REPLACE_REFUSED`. A provider that does not offer sign-in skips this check and ignores both fields.
 
 The provider then shows its human the consumer's label, a short form of its PeerId, the DID if any, the requested scopes and the SAS, and answers `PENDING` with `retryAfterMs`. A provider that offers sign-in also says what [§2.1](#21-the-grant-secret) asks for, and for a replacement which grant the new one takes the place of. The consumer computes the same SAS and shows it, together with the provider's manifest name and a short form of its PeerId, with the instruction to compare it with the provider's screen.
 
-**Step 3: approval.** The consumer repeats its step-2 request after each `retryAfterMs` until it receives `GRANTED` or `DENIED`, or the pairing expires. What is granted is what the human was shown: a request that passes check 1 and differs from the step-2 request in any other field but `timestamp` is no repeat, and ends the pending pairing with `COMMITMENT_MISMATCH`. Once the human has approved, it gets `PAIRING_UNKNOWN` and changes nothing. The human can approve for the 2 minutes the pending pairing lasts; an approval after that grants nothing. The provider's human approves only if both codes match. They MAY grant fewer scopes than requested; the response lists the scopes actually granted. When approved, the provider stores the grant and answers the next retry with `GRANTED`, at a provider that offers sign-in with `grantSecret`; when declined, with `DENIED` and `PAIRING_DENIED`, which a provider that offers sign-in repeats for 2 minutes ([§5.1](#51-with-an-invitation)). At such a provider, every request that repeats the step-2 request gets that `GRANTED` for as long as [§2.1](#21-the-grant-secret) says, which counts from the approval, also when the 2 minutes of the pending pairing end in between, and `PAIRING_UNKNOWN` after that.
+**Step 3: approval.** The consumer repeats its step-2 request after each `retryAfterMs` until it receives `GRANTED` or `DENIED`, or the pairing expires. After a pairing that failed it does not start another one by itself; its user does. What is granted is what the human was shown: a request that passes check 1 and differs from the step-2 request in any other field but `timestamp` is no repeat, and ends the pending pairing with `COMMITMENT_MISMATCH`. Once the human has approved, it gets `PAIRING_UNKNOWN` and changes nothing. The human can approve for the 2 minutes the pending pairing lasts; an approval after that grants nothing. The provider's human approves only if both codes match. They MAY grant fewer scopes than requested; the response lists the scopes actually granted. When approved, the provider stores the grant and answers the next retry with `GRANTED`, at a provider that offers sign-in with `grantSecret`; when declined, with `DENIED` and `PAIRING_DENIED`, which a provider that offers sign-in repeats for 2 minutes ([§5.1](#51-with-an-invitation)). At such a provider, every request that repeats the step-2 request gets that `GRANTED` for as long as [§2.1](#21-the-grant-secret) says, which counts from the approval, also when the 2 minutes of the pending pairing end in between, and `PAIRING_UNKNOWN` after that.
 
 A provider SHOULD make approval depend on the code: RECOMMENDED is to let the human **type** the six digits the consumer shows, rather than click "matches". A provider MUST NOT offer approval without showing the SAS or asking for it.
 
@@ -320,7 +329,7 @@ A provider SHOULD make approval depend on the code: RECOMMENDED is to let the hu
 
 `transcriptHash = SHA-256(transcript)`, and the SAS is derived from it exactly as in [§4](#4-transcript-and-proof).
 
-**Why commit and reveal.** If the code depended only on the two PeerIds, an attacker could generate PeerIds until one produced the same code as a legitimate consumer's. Roughly a million attempts suffice for six digits, and they are cheap. Here the consumer commits to `nonceC` before it learns `nonceP`, and the provider chooses `nonceP` before it learns `nonceC`. Neither side, nor anyone racing them, can steer the code: a code chosen by an attacker matches the legitimate one with probability 10⁻⁶ per attempt, and every attempt costs a visible, rate-limited pairing request.
+**Why commit and reveal.** If the code depended only on the two PeerIds, an attacker could generate PeerIds until one produced the same code as a legitimate consumer's. Roughly a million attempts suffice for six digits, and they are cheap. Here the consumer commits to `nonceC` before it learns `nonceP`, and the provider chooses `nonceP` before it learns `nonceC`. At a provider that offers sign-in the commitment covers the DID as well, so that every part of the transcript the consumer chooses is fixed by then. There neither side, nor anyone racing them, can change the code once it could know it: the code of an attacker matches the legitimate one with probability 10⁻⁶ per pairing that is started, and a window allows at most 10.
 
 ### 5.3 Pairing again: replacing a grant
 
@@ -556,7 +565,7 @@ In addition to the command errors in [ucep.md §8](./ucep.md#8-errors):
 | `PAIRING_DENIED` | The provider's human declined |
 | `PAIRING_DISABLED` | In-band request outside an open pairing window, or the mode is not offered. Also: the provider offers sign-in and the `PairRequest` does not set `signIn` ([§6.1](#61-offering-sign-in)) |
 | `PAIRING_UNKNOWN` | In-band: no pending pairing with this `pairingId` for this peer (expired or dropped) |
-| `COMMITMENT_MISMATCH` | In-band: the revealed nonce, scopes or label do not match step 1, or `signIn` is not set as it was there. Also: a later request that is no repeat of the step-2 request |
+| `COMMITMENT_MISMATCH` | In-band: the revealed nonce, scopes or label do not match step 1, at a provider that offers sign-in also the DID, or `signIn` is not set as it was there. Also: a later request that is no repeat of the step-2 request |
 
 Since revision 3:
 
@@ -602,7 +611,7 @@ For P-256 (multicodec `0x1200`) the `did:key` carries the compressed point (33 b
 
 **Required by an extension.** An extension's document MAY require a bound DID for pairing with it, for example when its grants open personal data. The provider then answers a `PairRequest` without `did` with `DENIED` and `DID_REQUIRED`, at the step [§5.1](#51-with-an-invitation) and [§5.2](#52-in-band-without-an-invitation) give, and a consumer that cannot bind a DID cannot pair with that extension. The consumer learns the requirement from the extension's document.
 
-**Required by a provider that offers sign-in.** Such a provider requires a bound DID for every pairing with that extension, whatever the extension's document says, and answers in the same way ([§2.1](#21-the-grant-secret)). The consumer learns this from `signIn` in the manifest. A grant without a DID exists only at a provider that does not offer sign-in ([§6](#6-authorizing-commands)).
+**Required by a provider that offers sign-in.** Such a provider requires a bound DID for every pairing with that extension, whatever the extension's document says, and answers in the same way ([§2.1](#21-the-grant-secret)). The consumer learns this from `signIn` in the manifest. In-band it commits to its DID in step 1 and sends it in step 2 ([§5.2](#52-in-band-without-an-invitation)). A grant without a DID exists only at a provider that does not offer sign-in ([§6](#6-authorizing-commands)).
 
 **A DID that can sign in.** At a provider that offers sign-in, the DID of a pairing is the one whose key signs the statements afterwards ([§6.2](#62-the-statement)). The proof of such a pairing, in both modes, therefore has to be of a kind that a statement may have for this extension:
 
