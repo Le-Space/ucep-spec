@@ -5,7 +5,7 @@ Deterministic vectors, each written by its generator. Only Node 22 built-ins are
 | File | Generator | Covers |
 |------|-----------|--------|
 | [`pairing-v1.json`](./pairing-v1.json) | `node test-vectors/generate.mjs` | The pairing of [`ucep-auth.md`](../ucep-auth.md) |
-| [`sign-in-v1.json`](./sign-in-v1.json) | `node test-vectors/generate-sign-in.mjs` | Signing in ([`ucep-auth.md`](../ucep-auth.md), revision 3): the statement, the proofs of a sign-in and the proofs of a replacement; reads the keys and transcripts of `pairing-v1.json` |
+| [`sign-in-v1.json`](./sign-in-v1.json) | `node test-vectors/generate-sign-in.mjs` | Signing in ([`ucep-auth.md`](../ucep-auth.md), revision 3): the statement, the proofs of a sign-in, the proofs of a replacement and the DID proof of a pairing with a provider that offers sign-in; reads the keys and transcripts of `pairing-v1.json` |
 | [`form-templates-v1.json`](./form-templates-v1.json) | `node test-vectors/generate-form-templates.mjs` | The form templates of the [`contacts`](../extensions/contacts.md#form-templates) extension |
 | [`contacts-add-v1.json`](./contacts-add-v1.json) | `node test-vectors/generate-contacts-add.mjs` | The [`add`](../extensions/contacts.md#add-scope-contactscardcreate-idempotent) command of the `contacts` extension; reads the countries of `form-templates-v1.json` |
 
@@ -62,11 +62,11 @@ Cases: `in-band-sas`, `in-band-sas-with-did`, `in-band-commitment-mismatch` (the
 
 ## Signing in: `sign-in-v1.json`
 
-Vectors for the statement (§6.2), the three proofs of a sign-in (§6.3) and the two proofs of a replacement (§4, §5.3) of [`ucep-auth.md`](../ucep-auth.md). The generator carries a reference implementation of the rules (`checkStatement`, `providerFirst`, `consumerChecks`, `providerSecond`, `providerReplaces`, `consumerAfterGranted`). It asserts that every vector gets the outcome it is written for, and that every refused statement breaks the rule it names. All keys, nonces and secrets are derived from fixed labels with SHA-256 and are **for testing only**.
+Vectors for the statement (§6.2), the three proofs of a sign-in (§6.3), the two proofs of a replacement (§4, §5.3) and the DID proof of a pairing with a provider that offers sign-in (§9) of [`ucep-auth.md`](../ucep-auth.md). The generator carries a reference implementation of the rules (`checkStatement`, `providerFirst`, `consumerChecks`, `providerSecond`, `providerReplaces`, `consumerAfterGranted`, `checkDidProof`). It asserts that every vector gets the outcome it is written for, and that every refused statement breaks the rule it names. All keys, nonces and secrets are derived from fixed labels with SHA-256 and are **for testing only**.
 
-A statement proof is `WEBAUTHN` with the UV flag, or `RAW` where the document of the extension allows it ([ucep-auth.md §6.2](../ucep-auth.md#62-the-statement)). Every vector says in `rawStatementAllowed` what its extension allows. The `WEBAUTHN` proofs are assertions of a P-256 passkey, signed with the deterministic nonce of RFC 6979 so that every run of the generator gives the same bytes. The `RAW` proofs are Ed25519, as the DID proofs of `pairing-v1.json` are. A `RAW` proof with a P-256 key and the limit of 4 KiB are left to the tests of an implementation. The reference implementation takes a `WEBAUTHN` proof only from a P-256 key, as the library does today; [ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional) does not say which keys a passkey may have.
+A statement proof is `WEBAUTHN` with the UV flag, or `RAW` where the document of the extension allows it ([ucep-auth.md §6.2](../ucep-auth.md#62-the-statement)). Every vector says in `rawStatementAllowed` what its extension allows. The `WEBAUTHN` proofs are assertions of a P-256 passkey, signed with the deterministic nonce of RFC 6979 so that every run of the generator gives the same bytes. The `RAW` proofs are Ed25519, as the DID proofs of `pairing-v1.json` are. A `RAW` proof with a P-256 key and the limit of 4 KiB are left to the tests of an implementation. A `WEBAUTHN` proof counts only from a P-256 key ([ucep-auth.md §9](../ucep-auth.md#9-binding-a-did-optional)).
 
-The vectors cover what can be computed: texts, hashes, proofs, and the answer to one request. What depends on what a provider remembers is left to the tests of an implementation: a second request on another connection than the first, a pending sign-in used twice or after 2 minutes, a command on a connection that did not sign in, the limit of sessions per grant, a session whose statement ends, and a grant that is revoked or replaced while a session is live.
+The vectors cover what can be computed: texts, hashes, proofs, and the answer to one request. What depends on what a provider remembers is left to the tests of an implementation: a second request on another connection than the first, a pending sign-in used twice or after 2 minutes, a command on a connection that did not sign in, the limits per connection and per grant, a session whose statement ends, a grant that is revoked or replaced while a session is live or a command runs, a request that differs from the pairing the human was shown, and what a consumer sends to an address it dropped.
 
 ### `keys`, `grant`
 
@@ -87,7 +87,7 @@ The vectors cover what can be computed: texts, hashes, proofs, and the answer to
 
 As for the templates, `rule` is for people, and each refused statement breaks one rule only. The accepted ones pin the edges: checked exactly at its end, issued exactly 120 seconds ahead, and one signed ahead for a later day and checked in its time. `other-did` is a good statement of another DID; it is refused only as a sign-in to this grant. The refused ones change one thing each: one second past the end, 121 seconds ahead, one second more than 24 hours, an end that is not after the issue, the PeerId of another key, the connection's PeerId written as a CID, another key's signature, text altered after signing, and the form (another literal, a leading zero, a sign, a fraction, sixteen digits, a trailing newline, four and six lines, CR LF). `did-not-a-key` names a DID whose key cannot be read, so its proof cannot verify.
 
-The statements of the passkey are checked at an extension that does not allow a `RAW` statement. `passkey-user-verified` carries the UP and the UV flag and is accepted. The UP flag alone, which is enough for the DID proof of a pairing, the UV flag alone and no flag at all are refused (`user-verification`). An assertion over the hash of another statement, one of type `webauthn.create` and one of another passkey are refused (`proof`). `raw-not-allowed` is the statement of `valid` with its `RAW` proof at such an extension (`proof-format`).
+The statements of the passkey are checked at an extension that does not allow a `RAW` statement. `passkey-user-verified` carries the UP and the UV flag and is accepted. The UP flag alone, the UV flag alone and no flag at all are refused (`user-verification`). An assertion over the hash of another statement, one of type `webauthn.create` and one of another passkey are refused (`proof`). `raw-not-allowed` is the statement of `valid` with its `RAW` proof at such an extension (`proof-format`).
 
 ### `signIns`
 
@@ -124,12 +124,28 @@ Cases: `granted`; `unknown-grant`, `wrong-proof-a` and `grant-replaced` (the sam
 
 Cases: `replace-with-invitation`, `replace-in-band`, `replace-expired-grant`; `wrong-replace-proof`; `replace-proof-from-another-pairing`; `another-did`; `unknown-grant` (also a revoked one); `grant-already-replaced` (a replaced grant cannot be named again); `another-grant-of-the-same-did` (only the grant that is named and proved is replaced); and three answers a true provider would not give, which the consumer does not accept as a replacement: `granted-without-replaced-proof`, `wrong-replaced-proof`, `replaced-proof-for-another-grant-id`.
 
+### `didProofs`
+
+The DID proof of a pairing, as the provider checks it (§9; §5.1 checks 6 and 7, §5.2 checks 3 and 4).
+
+| Field | Meaning |
+|-------|---------|
+| `mode` | `invitation` or `in-band` |
+| `providerOffersSignIn` | Whether the provider offers sign-in for the extension |
+| `rawStatementAllowed` | Whether the document of the extension allows a `RAW` statement |
+| `pairingTranscriptOf`, `transcript`, `transcriptHashHex` | The transcript the proof is over, taken from `pairing-v1.json`; for the passkey with its DID in line 7, and without a DID with an empty line 7 |
+| `did`, `didProof` | What the `PairRequest` carries, `didProof` as `proof` in `statements`; both `null` in `no-did` |
+| `expected` | `PASSES` when these two checks let the pairing go on, else the error code |
+
+Cases: `user-verified` and `user-present-only`, each with an invitation and in-band; `user-present-only-without-sign-in` (the same proof passes where sign-in is not offered); `verified-not-present` and `no-flags`; `proof-of-another-pairing`; `statement-as-did-proof` (a statement is not the proof of a pairing); `webauthn-with-ed25519-key` (`WEBAUTHN` is defined for P-256 only); `raw-not-allowed` and `raw-allowed`; `unknown-format`; `no-did`.
+
 ### Checking a sign-in implementation
 
 1. For each of `statements`, check `statementHex` with `proof`, at an extension that allows a `RAW` statement or not as `rawStatementAllowed` says, for a connection from `connectionConsumerPeerId` at time `now`, and compare `expected`. As the consumer, build the accepted statements from their lines and compare `statementHex` and `statementHashHex`, and for a `RAW` proof also `signatureHex` (Ed25519 is deterministic). An ECDSA signature differs from run to run unless the signer follows RFC 6979, and a passkey does not: an implementation checks the `WEBAUTHN` proofs here and does not compare its own with them.
 2. For each of `signIns`, as the provider: hold the grants of `providerHolds`, answer `first` on a connection with the two PeerIds given, and compare `expectedFirst`. Where it is `PENDING`, answer with `signInId` and `noncePHex` and compare `proofPHex` (not in `wrong-proof-p`, where another peer answers); then answer `second` at time `now` and compare `expected`.
 3. For each of `signIns`, as the consumer: build `ask` and `proofAHex`; check `proofPHex` of `answer` and compare `expectedConsumer`; build `proofCHex` (in `wrong-proof-c` and `proof-c-over-another-statement` it is wrong on purpose).
 4. For each of `replacements`, as the provider: check `replaceProofHex` for `replaceGrantId` in a pairing with `transcript`, compare `expected`, and compare `replacedProofHex` where the outcome is `REPLACED`. As the consumer: build `replaceProofHex` (in `wrong-replace-proof`, `replace-proof-from-another-pairing` and `another-grant-of-the-same-did` it is wrong on purpose), then check `replacedProofHex` for `newGrantId` and compare `expectedConsumer`.
+5. For each of `didProofs`, as a provider that offers sign-in or not as `providerOffersSignIn` says: check `did` and `didProof` over `transcriptHashHex`, and compare `expected`. The signatures of a passkey are not compared, as above.
 
 ## Form templates: `form-templates-v1.json`
 

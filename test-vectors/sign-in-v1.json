@@ -1,7 +1,7 @@
 {
   "version": "ucep-sign-in-v1",
-  "spec": "ucep-auth.md §2.1, §4, §5.3, §6.2, §6.3",
-  "pairing": "provider, consumer and consumerDid are the keys of pairing-v1.json; the replacements use its transcripts",
+  "spec": "ucep-auth.md §2.1, §4, §5.3, §6.2, §6.3, §9",
+  "pairing": "provider, consumer and consumerDid are the keys of pairing-v1.json; the replacements and the DID proofs use its transcripts",
   "keys": {
     "provider": {
       "seedHex": "2615bb8227c7a590be0f83a914a4e3e91e29fdd253bcca578d6cf9eb99b8682c",
@@ -480,7 +480,7 @@
     },
     {
       "name": "passkey-user-present-only",
-      "description": "The UP flag without the UV flag: enough for the DID proof of a pairing (§9), not for a statement.",
+      "description": "The UP flag without the UV flag: not enough for a statement.",
       "now": 1790000060,
       "connectionConsumerPeerId": "12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf",
       "statement": "ucep-session-v1\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\n1790000000\n1790086400",
@@ -1537,6 +1537,259 @@
       "newGrantId": "grant_01J00000000000000000000001",
       "replacedProofHex": "bdcc8306ca3f26d0cae4286926753d444db0a4826b558ede8e5b2b134515d2e8",
       "expectedConsumer": "KEEPS_BOTH"
+    }
+  ],
+  "didProofs": [
+    {
+      "name": "user-verified",
+      "description": "A passkey with the UP and the UV flag, in a pairing with an invitation.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcriptHashHex": "c03fb44f02462e3c020df66a2b63763ac5c4916f5450f704218a822de375a610",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50500000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"wD-0TwJGLjwCDfZqK2N2OsXEkW9UUPcEIYqCLeN1phA\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a2277442d3054774a474c6a774344665a714b324e324f7358456b57395555506345495971434c654e31706841222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "30440220378146d03ffb0e0d6dec93d60c055b3e32837e0e49e97baf44cbc8f64c15607c02201d71f6b646a27ffd47ed4272edb21dfebc754872f2b9f2adcb7610645a8e2d09"
+      },
+      "expected": "PASSES"
+    },
+    {
+      "name": "user-verified-in-band",
+      "description": "The same in-band, over the nine-line transcript.",
+      "mode": "in-band",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json inBandVectors/in-band-sas-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-inband-v1\ninvoice\npair_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo\nf2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b\nf0155eab8834f21d91b6b15137338b1ea2dcb20639ee58628e8cc62a85c5e9f5",
+      "transcriptHashHex": "98779a63c6c854022f24f5aab004fa4819324b79f35293ad16d0ce8e110dc101",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50500000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"mHeaY8bIVAIvJPWqsAT6SBkyS3nzUpOtFtDOjhENwQE\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a226d48656159386249564149764a5057717341543653426b7953336e7a55704f744674444f6a68454e775145222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "3044022040f778f867e502cfbc8a0e79f808599f17d5952b91a3f0014b2c69cbdc0235d702200a0f9b2636a73a538c87a9bb4ca198e1f9f01d27d548d33502d3833b98f037ce"
+      },
+      "expected": "PASSES"
+    },
+    {
+      "name": "user-present-only",
+      "description": "The UP flag without the UV flag: this passkey could not sign in afterwards.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcriptHashHex": "c03fb44f02462e3c020df66a2b63763ac5c4916f5450f704218a822de375a610",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50100000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"wD-0TwJGLjwCDfZqK2N2OsXEkW9UUPcEIYqCLeN1phA\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a2277442d3054774a474c6a774344665a714b324e324f7358456b57395555506345495971434c654e31706841222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "3045022100fb213b9e020fbb1db508680c1bae4945a8649ebb7cbb857b2f35568c77cbe8580220731fefea13047469565ae18e1237830d18734a4655a361173cd23d312dfecd7b"
+      },
+      "expected": "DID_REQUIRED"
+    },
+    {
+      "name": "user-present-only-in-band",
+      "description": "The same in-band.",
+      "mode": "in-band",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json inBandVectors/in-band-sas-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-inband-v1\ninvoice\npair_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo\nf2f7ca15452a203c41ba026c659c5a7673aab6c4c6eafbd7eae553833fde230b\nf0155eab8834f21d91b6b15137338b1ea2dcb20639ee58628e8cc62a85c5e9f5",
+      "transcriptHashHex": "98779a63c6c854022f24f5aab004fa4819324b79f35293ad16d0ce8e110dc101",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50100000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"mHeaY8bIVAIvJPWqsAT6SBkyS3nzUpOtFtDOjhENwQE\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a226d48656159386249564149764a5057717341543653426b7953336e7a55704f744674444f6a68454e775145222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "30450221009282aaa2dca2fd131a2cd96e645e8401a16890ed8491c437876b8f3f62da13600220347e416552333e11359e841866df1a42756addcfa9dec2ba844f6a5302df629e"
+      },
+      "expected": "DID_REQUIRED"
+    },
+    {
+      "name": "user-present-only-without-sign-in",
+      "description": "The proof of user-present-only at a provider that does not offer sign-in, which asks for the UP flag only.",
+      "mode": "invitation",
+      "providerOffersSignIn": false,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcriptHashHex": "c03fb44f02462e3c020df66a2b63763ac5c4916f5450f704218a822de375a610",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50100000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"wD-0TwJGLjwCDfZqK2N2OsXEkW9UUPcEIYqCLeN1phA\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a2277442d3054774a474c6a774344665a714b324e324f7358456b57395555506345495971434c654e31706841222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "3045022100fb213b9e020fbb1db508680c1bae4945a8649ebb7cbb857b2f35568c77cbe8580220731fefea13047469565ae18e1237830d18734a4655a361173cd23d312dfecd7b"
+      },
+      "expected": "PASSES"
+    },
+    {
+      "name": "verified-not-present",
+      "description": "The UV flag without the UP flag: a proof that does not verify.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcriptHashHex": "c03fb44f02462e3c020df66a2b63763ac5c4916f5450f704218a822de375a610",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50400000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"wD-0TwJGLjwCDfZqK2N2OsXEkW9UUPcEIYqCLeN1phA\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a2277442d3054774a474c6a774344665a714b324e324f7358456b57395555506345495971434c654e31706841222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "304602210080343613aa2722c4301836a35b63f9c68fe64ff3a296f0aa2c979b97e000612d02210087d970bdfa5e1bc6b1b55018e8ddcb46280430940397f0687367a035e903e5f6"
+      },
+      "expected": "DID_SIGNATURE_INVALID"
+    },
+    {
+      "name": "no-flags",
+      "description": "Neither flag. The UV flag is looked at first.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcriptHashHex": "c03fb44f02462e3c020df66a2b63763ac5c4916f5450f704218a822de375a610",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50000000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"wD-0TwJGLjwCDfZqK2N2OsXEkW9UUPcEIYqCLeN1phA\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a2277442d3054774a474c6a774344665a714b324e324f7358456b57395555506345495971434c654e31706841222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "30450220505fbbc6686b5805c830cbc74a6f5a7bea81f010976fc2fdaf4a00356ac849320221008ab5ed0c3a485d9a74b2b363929a80dff21e5b6f6276b0997442e0b7ea65922a"
+      },
+      "expected": "DID_REQUIRED"
+    },
+    {
+      "name": "proof-of-another-pairing",
+      "description": "An assertion over the transcript of the in-band pairing, sent in the pairing with an invitation.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcriptHashHex": "c03fb44f02462e3c020df66a2b63763ac5c4916f5450f704218a822de375a610",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50500000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"mHeaY8bIVAIvJPWqsAT6SBkyS3nzUpOtFtDOjhENwQE\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a226d48656159386249564149764a5057717341543653426b7953336e7a55704f744674444f6a68454e775145222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "3044022040f778f867e502cfbc8a0e79f808599f17d5952b91a3f0014b2c69cbdc0235d702200a0f9b2636a73a538c87a9bb4ca198e1f9f01d27d548d33502d3833b98f037ce"
+      },
+      "expected": "DID_SIGNATURE_INVALID"
+    },
+    {
+      "name": "statement-as-did-proof",
+      "description": "The assertion of the statement 'passkey-user-verified', sent as the DID proof of a pairing: a statement is not the proof of a pairing.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": "did:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:zDnaenhwbjvdz5YDSyam6c7YaCSQc3yVJB7nPUgkhBrp5ccXo",
+      "transcriptHashHex": "c03fb44f02462e3c020df66a2b63763ac5c4916f5450f704218a822de375a610",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50500000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"DM_bXxOQiDdvo-zLqVuG9H4rvyfwKOU1Vz7Jz0lcuUA\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a22444d5f6258784f51694464766f2d7a4c7156754739483472767966774b4f5531567a374a7a306c63755541222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "3045022100dca75a3e9ec42fd638f55ab4200796685b7cd8e40ff33799e3f2a53f8a14d6bb02204269380003166d34f6e1c8facfbac4b8d3c5037f52ed3404571eafe4a3a8a985"
+      },
+      "expected": "DID_SIGNATURE_INVALID"
+    },
+    {
+      "name": "webauthn-with-ed25519-key",
+      "description": "An assertion with both flags, signed by the Ed25519 key of consumerDid. The signature is good; WEBAUTHN is defined for P-256 only.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did",
+      "did": "did:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcriptHashHex": "4e81b1ef628507bbd6fc84074fe029697453e964d186161ba4512157a6fce938",
+      "didProof": {
+        "format": "WEBAUTHN",
+        "authenticatorDataHex": "42744e8e2da89de1dd96827a49e5fdc8b1e193271245dc3c2dc91347dfdf28b50500000000",
+        "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"ToGx72KFB7vW_IQHT-ApaXRT6WTRhhYbpFEhV6b86Tg\",\"origin\":\"https://consumer.example\",\"crossOrigin\":false}",
+        "clientDataJSONHex": "7b2274797065223a22776562617574686e2e676574222c226368616c6c656e6765223a22546f477837324b46423776575f495148542d41706158525436575452686859627046456856366238365467222c226f726967696e223a2268747470733a2f2f636f6e73756d65722e6578616d706c65222c2263726f73734f726967696e223a66616c73657d",
+        "signatureHex": "cd587ac80567f39ee84318eb34f2744f027cea0685e63d5762568baee7b40976ba10b4e499a2d7969df1911c6445dab73b2eeb8a2f7fdad074f21aa2b49d7a0e"
+      },
+      "expected": "DID_SIGNATURE_INVALID"
+    },
+    {
+      "name": "raw-not-allowed",
+      "description": "A RAW proof at an extension whose document does not allow a RAW statement.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did",
+      "did": "did:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcriptHashHex": "4e81b1ef628507bbd6fc84074fe029697453e964d186161ba4512157a6fce938",
+      "didProof": {
+        "format": "RAW",
+        "signatureHex": "510fc2081de5027317b64f2cd4e0f165d65c897b1deac07af10ad9f10a6d16ed54b210838f636901580b66ed04a90ba497dc3230e5c95cbcbf09e7e2a0cca509"
+      },
+      "expected": "DID_REQUIRED"
+    },
+    {
+      "name": "raw-allowed",
+      "description": "The same proof at an extension whose document allows a RAW statement.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": true,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did",
+      "did": "did:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcriptHashHex": "4e81b1ef628507bbd6fc84074fe029697453e964d186161ba4512157a6fce938",
+      "didProof": {
+        "format": "RAW",
+        "signatureHex": "510fc2081de5027317b64f2cd4e0f165d65c897b1deac07af10ad9f10a6d16ed54b210838f636901580b66ed04a90ba497dc3230e5c95cbcbf09e7e2a0cca509"
+      },
+      "expected": "PASSES"
+    },
+    {
+      "name": "unknown-format",
+      "description": "A proof whose format the provider does not know.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did",
+      "did": "did:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\ndid:key:z6MkvEyX6LnU7bzjJzqDnk5RU1vtEMdx28r5icdag6poWtsM",
+      "transcriptHashHex": "4e81b1ef628507bbd6fc84074fe029697453e964d186161ba4512157a6fce938",
+      "didProof": {
+        "format": "FORMAT_UNSPECIFIED",
+        "signatureHex": "510fc2081de5027317b64f2cd4e0f165d65c897b1deac07af10ad9f10a6d16ed54b210838f636901580b66ed04a90ba497dc3230e5c95cbcbf09e7e2a0cca509"
+      },
+      "expected": "DID_SIGNATURE_INVALID"
+    },
+    {
+      "name": "no-did",
+      "description": "A pairing without a DID.",
+      "mode": "invitation",
+      "providerOffersSignIn": true,
+      "rawStatementAllowed": false,
+      "pairingTranscriptOf": "pairing-v1.json vectors/granted-with-did, with line 7 replaced",
+      "did": null,
+      "transcript": "ucep-pair-v1\ninvoice\ninv_01J00000000000000000000000\n12D3KooWNwxuvbxdgRfVHKgGBXjfEc6VMVT2pKZoKzsqAvNT5jie\n12D3KooWQUDx2p8yX9EtS56q3Gs3w4gpPA3n9fQbnudHSj8T9shf\ninvoice:document:read,invoice:eigenbeleg:create\n",
+      "transcriptHashHex": "7eed9cb4727ed5e4a445c56082b3b75c12b3803e7ff820107cdc8cfe302bcaca",
+      "didProof": null,
+      "expected": "DID_REQUIRED"
     }
   ]
 }

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Deterministic test vectors for signing in (ucep-auth.md, wire revision 3): the statement
-// (§6.2), the three proofs of a sign-in (§6.3) and the two proofs of a replacement (§4, §5.3).
+// (§6.2), the three proofs of a sign-in (§6.3), the two proofs of a replacement (§4, §5.3) and
+// the DID proof of a pairing with a provider that offers sign-in (§9).
 // Uses only Node 22 built-ins. Run: node test-vectors/generate-sign-in.mjs
 // Reads test-vectors/pairing-v1.json (keys and pairing transcripts) and writes
 // test-vectors/sign-in-v1.json next to this file.
 //
-// checkStatement, providerFirst, consumerChecks, providerSecond, providerReplaces and
-// consumerAfterGranted below are a reference implementation of the rules. The generator asserts
+// checkStatement, providerFirst, consumerChecks, providerSecond, providerReplaces,
+// consumerAfterGranted and checkDidProof below are a reference implementation of the rules. The generator asserts
 // that every vector gets the outcome it is written for, and that every refused statement breaks
 // exactly the rule it names.
 //
@@ -216,8 +217,10 @@ const RP_ID = 'consumer.example';
 function webauthnAssertion(key, challenge, { flags = FLAG_UP | FLAG_UV, type = 'webauthn.get' } = {}) {
   const authenticatorData = Buffer.concat([sha256(utf8(RP_ID)), Buffer.from([flags]), Buffer.alloc(4)]);
   const clientDataJSON = utf8(JSON.stringify({ type, challenge: challenge.toString('base64url'), origin: `https://${RP_ID}`, crossOrigin: false }));
-  const signature = derSignature(p256Sign(key.d, Buffer.concat([authenticatorData, sha256(clientDataJSON)])));
-  assert.ok(verify('sha256', Buffer.concat([authenticatorData, sha256(clientDataJSON)]), p256PublicKeyObject(key.point), signature));
+  const signed = Buffer.concat([authenticatorData, sha256(clientDataJSON)]);
+  if (key.seed) return { format: 'WEBAUTHN', authenticatorData, clientDataJSON, signature: sign(null, signed, key.privateKey) }; // Ed25519
+  const signature = derSignature(p256Sign(key.d, signed));
+  assert.ok(verify('sha256', signed, p256PublicKeyObject(key.point), signature));
   return { format: 'WEBAUTHN', authenticatorData, clientDataJSON, signature };
 }
 // The checks of §9 on an assertion over `challenge`, without the flags. The relying party ID and
@@ -499,7 +502,7 @@ passkeyStatement({
 });
 passkeyStatement({
   name: 'passkey-user-present-only',
-  description: 'The UP flag without the UV flag: enough for the DID proof of a pairing (§9), not for a statement.',
+  description: 'The UP flag without the UV flag: not enough for a statement.',
   options: { flags: FLAG_UP },
   expected: 'STATEMENT_REFUSED',
   rule: 'user-verification',
@@ -1003,6 +1006,98 @@ replacement({
 });
 assert.notEqual(replaced.replaceProofHex, replaced.replacedProofHex);
 
+// --- the DID proof of a pairing (ucep-auth.md §9; §5.1 checks 6 and 7, §5.2 checks 3 and 4) --------
+// At a provider that offers sign-in the proof has to be of a kind that a statement may have.
+function checkDidProof({ offersSignIn, rawStatementAllowed, did: d, proof, transcriptHash }) {
+  if (offersSignIn) {
+    if (!d) return 'DID_REQUIRED';
+    if (proof.format === 'RAW' && !rawStatementAllowed) return 'DID_REQUIRED';
+    // An authenticatorData too short to hold flags is a proof that does not verify, below.
+    if (proof.format === 'WEBAUTHN' && proof.authenticatorData.length >= 37 && (proof.authenticatorData[32] & FLAG_UV) === 0) return 'DID_REQUIRED';
+  }
+  if (!d) return 'PASSES';
+  if (proof.format === 'WEBAUTHN') {
+    const point = p256PointOfDid(d);
+    if (!point || !webauthnVerifies(point, transcriptHash, proof)) return 'DID_SIGNATURE_INVALID';
+    return (proof.authenticatorData[32] & FLAG_UP) === 0 ? 'DID_SIGNATURE_INVALID' : 'PASSES';
+  }
+  if (proof.format !== 'RAW') return 'DID_SIGNATURE_INVALID';
+  if (p256PointOfDid(d)) throw new Error('RAW with a P-256 key is not covered by this generator');
+  const key = ed25519KeyOfDid(d);
+  return key && verify(null, transcriptHash, publicKeyObject(key), proof.signature) ? 'PASSES' : 'DID_SIGNATURE_INVALID';
+}
+
+const didProofs = [];
+function didProof({ name, description, mode = 'invitation', offersSignIn = true, rawStatementAllowed = false, pairingDid = passkey.did, format = 'WEBAUTHN', flags, challenge, assertionBy = passkey, expected }) {
+  const base = pairingTranscripts[mode];
+  const transcript = pairingDid === did ? base.transcript : withDid(base.transcript, pairingDid ?? '');
+  const transcriptHash = sha256(utf8(transcript));
+  let proof = null;
+  if (pairingDid && format === 'WEBAUTHN') proof = webauthnAssertion(assertionBy, challenge ?? transcriptHash, flags === undefined ? {} : { flags });
+  else if (pairingDid) proof = { format, signature: sign(null, challenge ?? transcriptHash, consumerDid.privateKey) };
+  const got = checkDidProof({ offersSignIn, rawStatementAllowed, did: pairingDid, proof, transcriptHash });
+  assert.equal(got, expected, name);
+  didProofs.push({
+    name,
+    description,
+    mode,
+    providerOffersSignIn: offersSignIn,
+    rawStatementAllowed,
+    pairingTranscriptOf: pairingDid === did ? `pairing-v1.json ${base.vector}` : `pairing-v1.json ${base.vector}, with line 7 replaced`,
+    did: pairingDid,
+    transcript,
+    transcriptHashHex: hex(transcriptHash),
+    didProof: proof && proofOut(proof),
+    expected,
+  });
+}
+
+didProof({ name: 'user-verified', description: 'A passkey with the UP and the UV flag, in a pairing with an invitation.', expected: 'PASSES' });
+didProof({ name: 'user-verified-in-band', description: 'The same in-band, over the nine-line transcript.', mode: 'in-band', expected: 'PASSES' });
+didProof({ name: 'user-present-only', description: 'The UP flag without the UV flag: this passkey could not sign in afterwards.', flags: FLAG_UP, expected: 'DID_REQUIRED' });
+didProof({ name: 'user-present-only-in-band', description: 'The same in-band.', mode: 'in-band', flags: FLAG_UP, expected: 'DID_REQUIRED' });
+didProof({
+  name: 'user-present-only-without-sign-in',
+  description: 'The proof of user-present-only at a provider that does not offer sign-in, which asks for the UP flag only.',
+  offersSignIn: false,
+  flags: FLAG_UP,
+  expected: 'PASSES',
+});
+didProof({ name: 'verified-not-present', description: 'The UV flag without the UP flag: a proof that does not verify.', flags: FLAG_UV, expected: 'DID_SIGNATURE_INVALID' });
+didProof({ name: 'no-flags', description: 'Neither flag. The UV flag is looked at first.', flags: 0, expected: 'DID_REQUIRED' });
+didProof({
+  name: 'proof-of-another-pairing',
+  description: 'An assertion over the transcript of the in-band pairing, sent in the pairing with an invitation.',
+  challenge: sha256(utf8(withDid(inBandVector.transcript, passkey.did))),
+  expected: 'DID_SIGNATURE_INVALID',
+});
+didProof({
+  name: 'statement-as-did-proof',
+  description: "The assertion of the statement 'passkey-user-verified', sent as the DID proof of a pairing: a statement is not the proof of a pairing.",
+  challenge: sha256(statementByName.get('passkey-user-verified').statementBytes),
+  expected: 'DID_SIGNATURE_INVALID',
+});
+// A well-formed assertion signed by an Ed25519 key: WEBAUTHN is defined for P-256 only.
+didProof({
+  name: 'webauthn-with-ed25519-key',
+  description: "An assertion with both flags, signed by the Ed25519 key of consumerDid. The signature is good; WEBAUTHN is defined for P-256 only.",
+  pairingDid: did,
+  assertionBy: consumerDid,
+  expected: 'DID_SIGNATURE_INVALID',
+});
+didProof({ name: 'raw-not-allowed', description: 'A RAW proof at an extension whose document does not allow a RAW statement.', pairingDid: did, format: 'RAW', expected: 'DID_REQUIRED' });
+didProof({
+  name: 'raw-allowed',
+  description: 'The same proof at an extension whose document allows a RAW statement.',
+  pairingDid: did,
+  format: 'RAW',
+  rawStatementAllowed: true,
+  expected: 'PASSES',
+});
+didProof({ name: 'unknown-format', description: 'A proof whose format the provider does not know.', pairingDid: did, format: 'FORMAT_UNSPECIFIED', expected: 'DID_SIGNATURE_INVALID' });
+didProof({ name: 'no-did', description: 'A pairing without a DID.', pairingDid: null, expected: 'DID_REQUIRED' });
+assert.equal(didProofs.find((v) => v.name === 'raw-allowed').didProof.signatureHex, invitationVector.didSignatureHex);
+
 // The five messages keyed with one grant secret never collide: each starts with its own word and a newline.
 const words = ['ask\n', 'provider\n', 'consumer\n', 'replace\n', 'replaced\n'];
 for (const a of words) for (const b of words) if (a !== b) assert.ok(!a.startsWith(b) && !b.startsWith(a), `${a} / ${b}`);
@@ -1019,8 +1114,8 @@ const passkeyEntry = (key) => ({
 });
 const out = {
   version: 'ucep-sign-in-v1',
-  spec: 'ucep-auth.md §2.1, §4, §5.3, §6.2, §6.3',
-  pairing: 'provider, consumer and consumerDid are the keys of pairing-v1.json; the replacements use its transcripts',
+  spec: 'ucep-auth.md §2.1, §4, §5.3, §6.2, §6.3, §9',
+  pairing: 'provider, consumer and consumerDid are the keys of pairing-v1.json; the replacements and the DID proofs use its transcripts',
   keys: {
     provider: keyEntry(provider, providerPeer),
     consumer: keyEntry(consumer, consumerPeer),
@@ -1036,7 +1131,8 @@ const out = {
   statements,
   signIns,
   replacements,
+  didProofs,
 };
 const target = join(here, 'sign-in-v1.json');
 writeFileSync(target, JSON.stringify(out, null, 2) + '\n');
-console.log(`wrote ${target}: ${statements.length} statements, ${signIns.length} sign-ins, ${replacements.length} replacements`);
+console.log(`wrote ${target}: ${statements.length} statements, ${signIns.length} sign-ins, ${replacements.length} replacements, ${didProofs.length} DID proofs`);
