@@ -6,26 +6,38 @@
 
 Authors: Le-Space contributors
 
-Part of the [Universal Connectivity Extension Protocol](./ucep.md), wire revision 2. Messages are defined in [`messages.proto`](./messages.proto); test vectors are in [`test-vectors/`](./test-vectors/).
+Part of the [Universal Connectivity Extension Protocol](./ucep.md), wire revision 3. Messages are defined in [`messages.proto`](./messages.proto); test vectors are in [`test-vectors/`](./test-vectors/).
 
 ## Table of contents
 
 - [1. Overview](#1-overview)
 - [2. Model](#2-model)
+  - [2.1 The grant secret](#21-the-grant-secret)
 - [3. Invitation](#3-invitation)
 - [4. Transcript and proof](#4-transcript-and-proof)
 - [5. Pairing exchange](#5-pairing-exchange)
+  - [5.1 With an invitation](#51-with-an-invitation)
+  - [5.2 In-band, without an invitation](#52-in-band-without-an-invitation)
+  - [5.3 Pairing again: replacing a grant](#53-pairing-again-replacing-a-grant)
 - [6. Authorizing commands](#6-authorizing-commands)
+  - [6.1 Offering sign-in](#61-offering-sign-in)
+  - [6.2 The statement](#62-the-statement)
+  - [6.3 Signing in](#63-signing-in)
+  - [6.4 Sessions](#64-sessions)
+  - [6.5 Knowing the provider](#65-knowing-the-provider)
 - [7. Errors](#7-errors)
 - [8. Revocation and expiry](#8-revocation-and-expiry)
 - [9. Binding a DID (optional)](#9-binding-a-did-optional)
 - [10. Scope names](#10-scope-names)
 - [11. Storage](#11-storage)
+  - [11.1 Several devices](#111-several-devices)
 - [12. Future work](#12-future-work)
 
 ## 1. Overview
 
-The 0.1 draft of UCEP let every connected peer call every command. That is fine for a public spreadsheet and unacceptable for an extension that creates invoices or reads bookkeeping data. Revision 2 adds **pairing**: a one-time, human-initiated step after which the provider remembers which consumer peer may use which commands.
+The 0.1 draft of UCEP let every connected peer call every command. That is fine for a public spreadsheet and unacceptable for an extension that creates invoices or reads bookkeeping data. Revision 2 adds **pairing**: a one-time, human-initiated step after which the provider remembers which consumer may use which commands.
+
+Revision 3 adds **signing in**. In revision 2 a grant belongs to the consumer's PeerId, so a consumer has to keep one libp2p key for as long as its grants should last. A PeerId is the address of the moment, and no design may depend on it staying the same. A provider that **offers sign-in** ([§6.1](#61-offering-sign-in)) therefore gives each grant a secret, and a consumer opens its grant anew on every connection, with two things together: that secret, and a statement signed by the key of the DID the grant bound. No human acts on the provider, the consumer may take a new PeerId on every start, and a second device of the same app that holds the same data and can sign with the same DID needs no new pairing.
 
 There are two pairing modes. Both end in the same grant:
 
@@ -34,7 +46,7 @@ There are two pairing modes. Both end in the same grant:
 | **Invitation** | QR code or link from the provider, carrying a one-time secret | Scans or pastes; optionally compares a code | [§3](#3-invitation), [§5.1](#51-with-an-invitation) |
 | **In-band** | Entirely over libp2p: the consumer sees the extension through identify and asks to pair | Compares a six-digit code on both screens and approves on the provider | [§5.2](#52-in-band-without-an-invitation) |
 
-Both modes work browser-to-browser and mobile-to-mobile, over a direct WebRTC connection or through a circuit relay ([ucep.md §5.1](./ucep.md#51-browser-mobile-and-relayed-connections)). The invitation mode needs a camera or a way to copy the link; the in-band mode needs neither, but both screens must be visible to the person approving. The diagram shows the invitation mode.
+Both modes work browser-to-browser and mobile-to-mobile, over a direct WebRTC connection or through a circuit relay ([ucep.md §5.1](./ucep.md#51-browser-mobile-and-relayed-connections)). The invitation mode needs a camera or a way to copy the link; the in-band mode needs neither, but both screens must be visible to the person approving. The first diagram shows the invitation mode at a provider that does not offer sign-in, as in revision 2.
 
 ```
  Provider (e.g. invoicing app)                 Consumer (e.g. bookkeeping app)
@@ -54,12 +66,38 @@ Both modes work browser-to-browser and mobile-to-mobile, over a direct WebRTC co
                    ─────── CommandResponse ──▶
 ```
 
+At a provider that offers sign-in, the pairing hands over the grant's secret, and every connection signs in before it carries a command with a scope:
+
+```
+ Provider (offers sign-in)                     Consumer
+ ─────────────────────────                     ────────
+ pairing as above, with a bound DID
+ stores grant {did, scopes, grantSecret}
+                   ─────── PairResponse ─────▶ GRANTED, grantId, grantSecret, scopes
+                                               stores {grantId, grantSecret, did, last address}
+
+ on every connection, before the first command with a scope:
+                   ◀────── SignInRequest ────  grantId, nonceC, proofA
+ holds the grant, proofA verifies
+                   ─────── SignInResponse ───▶ PENDING, signInId, nonceP, proofP
+                                               proofP verifies: this is the grant's provider
+                   ◀────── SignInRequest ────  signInId, did, statement, proofC
+ proofC, statement, DID of the grant
+                   ─────── SignInResponse ───▶ GRANTED, scopes
+ this connection now holds a session
+                   ◀────── CommandRequest ───  scoped command, on this connection
+ session's grant has scope? execute
+                   ─────── CommandResponse ──▶
+```
+
 Properties:
 
 - The invitation secret never travels over the network after it leaves the provider in the QR code or link; the consumer proves knowledge of it.
 - The proof is bound to both authenticated PeerIds and to the requested scopes, so it is useless to any other peer and cannot widen the scopes.
 - An invitation is single-use and expires.
-- Authorization of every later command uses only the PeerId the secure channel authenticated, not anything written in a message.
+- Authorization of every later command uses only what the connection proved: the PeerId the secure channel authenticated, or, at a provider that offers sign-in, the session of the connection the command arrives on. It never uses an identity written into a command.
+- The grant secret travels only in the `GRANTED` of its pairing, which the provider repeats for a short time when it may have been lost ([§2.1](#21-the-grant-secret)). After that both sides prove that they hold it and never send it.
+- A sign-in is bound to both PeerIds of its connection and to fresh nonces of both sides. `proofP` and `proofC` work once, on that connection, between those two peers. `proofA` covers the consumer's nonce only: it can be shown again between the same two PeerIds, and opens nothing.
 
 ## 2. Model
 
@@ -67,16 +105,29 @@ A **grant** is a record the provider keeps:
 
 | Field | Meaning |
 |-------|---------|
-| `grantId` | Random identifier, at least 128 bits, e.g. a ULID. |
+| `grantId` | Random identifier, at least 128 bits, at most 64 characters from `[A-Za-z0-9_-]`, e.g. a ULID. It may be shown and logged: whoever knows it without the grant's secret gets nothing for it ([§6.3](#63-signing-in), [§8](#8-revocation-and-expiry)). |
 | `extensionId` | The extension the grant is for. A grant never covers another extension. |
-| `consumerPeerId` | The authenticated PeerId that paired. |
+| `grantSecret` | At a provider that offers sign-in: 32 random bytes made with the grant ([§2.1](#21-the-grant-secret)). |
+| `consumerPeerId` | At a provider that does not offer sign-in: the authenticated PeerId that paired. A provider that offers sign-in keeps no PeerId with a grant. |
 | `scopes` | The granted scopes. |
 | `label` | The consumer's label from the `PairRequest`, for display. |
-| `did` | The verified DID of the consumer's user, if one was bound ([§9](#9-binding-a-did-optional)). |
+| `did` | The verified DID of the consumer's user, if one was bound ([§9](#9-binding-a-did-optional)). At a provider that offers sign-in every grant has one. |
 | `createdAt`, `expiresAt` | Timestamps; `expiresAt` MAY be absent (no expiry). |
 | `lastUsedAt` | RECOMMENDED, so the human can spot and revoke unused grants. |
+| `lastSignInAt` | RECOMMENDED at a provider that offers sign-in ([§8](#8-revocation-and-expiry)). |
 
-A consumer keeps the matching record: `providerPeerId`, `extensionId`, `grantId`, `scopes`, `expiresAt`.
+A consumer keeps the matching record: `extensionId`, `grantId`, `scopes`, `expiresAt`, the provider's PeerId and addresses as it last reached it, and, for a grant with a secret, `grantSecret` and the DID it bound. For such a grant a PeerId in the record is an **address, not an identity**: it says where the consumer found the provider, and the provider is whoever proves the grant ([§6.5](#65-knowing-the-provider)). The record MAY hold several, since each device of a provider answers under a PeerId of its own ([§11.1](#111-several-devices)). A consumer treats a grant as one to sign in to whenever its record holds a secret.
+
+### 2.1 The grant secret
+
+A grant at a provider that offers sign-in is opened by two things together: the DID it bound and a secret of its own. The DID names the person, not the app ([§9](#9-binding-a-did-optional)). With the DID alone, every app that can sign with it would hold every grant of that person without ever standing in a pairing dialog.
+
+- **Handed over once.** With `GRANTED` such a provider sends `grantSecret`, 32 random bytes from a CSPRNG, beside the `grantId`. Both sides keep it with the grant. It is never logged ([§11](#11-storage)), and it is sent in no other message: from then on both sides only prove that they hold it ([§6.3](#63-signing-in)).
+- **A lost answer.** For 2 minutes after it granted a pairing, the provider answers a repeat of the granted `PairRequest` with the same `GRANTED`, secret included. A repeat comes from the same PeerId and equals the granted request in every field but `timestamp`. The provider keeps a hash over those fields and compares in constant time, so an `invitationId` or a `pairingId` alone gets nothing. The time counts from the grant, that is from the human's approval or from an immediate grant, not from the start of the pairing. The provider stops repeating earlier when the grant is signed in to, revoked or replaced. After that the secret is never sent again, and a consumer that did not receive it pairs again. A `GRANTED` without a `grantSecret` of 32 bytes, from a provider whose manifest sets `signIn`, is no grant: the consumer keeps nothing and tells its user.
+- **Every grant binds a DID.** A provider that offers sign-in for an extension answers a `PairRequest` without `did` with `DID_REQUIRED` ([§9](#9-binding-a-did-optional)). In [§9](#9-binding-a-did-optional) the extension's document makes the requirement; here the provider does, and the consumer learns it from `signIn` in the manifest. No grant is opened by its secret alone, and there is no sign-in without a statement. The DID has to be one that can sign in ([§9](#9-binding-a-did-optional)).
+- **A grant without a secret cannot be signed in to.** A grant made before its provider offered sign-in has no secret; its consumer pairs once more. So no grant that was approved as "attribution, not authentication" ([§9](#9-binding-a-did-optional)) is opened by a DID afterwards.
+- **A grant with a secret is never opened by a PeerId.** No provider serves a command with a scope under such a grant to a connection that did not sign in, also not after it has stopped offering sign-in.
+- **What the human is told.** The pairing dialog of a provider that offers sign-in says that the app can come back from its user's other devices without a new pairing ([§11.1](#111-several-devices)). With an immediate grant there is no dialog, and the screen that makes the invitation says it.
 
 ## 3. Invitation
 
@@ -144,9 +195,30 @@ The consumer takes line 4 from the invitation and line 5 from its own identity. 
 SAS = (first 4 bytes of transcriptHash as unsigned big-endian integer) mod 1 000 000, zero-padded to 6 digits
 ```
 
+**Replacement proofs.** A pairing that replaces a grant ([§5.3](#53-pairing-again-replacing-a-grant)) carries two more proofs, both keyed with the secret of the grant that is replaced, and both over the transcript of the pairing they are sent in: the seven lines above with an invitation, the nine lines of [§5.2](#52-in-band-without-an-invitation) in-band.
+
+```
+replaceProof  = HMAC-SHA256(key = oldGrantSecret, message = "replace\n"  ‖ transcript)                       // 32 bytes
+replacedProof = HMAC-SHA256(key = oldGrantSecret, message = "replaced\n" ‖ transcript ‖ "\n" ‖ newGrantId)   // 32 bytes
+```
+
+`"replace\n"` and `"replaced\n"` are the UTF-8 bytes of the word and one `\n` (0x0A); `newGrantId` is the UTF-8 of the new grant's `grantId`. The consumer sends `replaceProof`, the provider answers with `replacedProof`. Since the transcript names both PeerIds, the scopes, the DID and the invitation or the nonces of this one pairing, a proof taken from another pairing does not verify.
+
+Both PeerIds stand in the transcript, so both sides keep their PeerId for the minutes one pairing takes. Nothing else of a pairing depends on a PeerId staying the same.
+
 ## 5. Pairing exchange
 
 A provider announces the modes it accepts in the manifest's `pairingModes`. A consumer MUST NOT use a mode that is not listed.
+
+Signing in is not a pairing mode, and it adds no value to `pairingModes`. A provider announces it with the manifest's `signIn` ([§6.1](#61-offering-sign-in)). At such a provider a pairing differs in five ways, each written out where it applies below:
+
+1. The `PairRequest` sets `signIn`, which says that the consumer can sign in. A request without it is refused with `PAIRING_DISABLED`, before anything else is looked at.
+2. The pairing binds a DID ([§2.1](#21-the-grant-secret)); a request without `did` is refused with `DID_REQUIRED`.
+3. `GRANTED` carries the `grantSecret` ([§2.1](#21-the-grant-secret)).
+4. The request MAY name the grant it replaces ([§5.3](#53-pairing-again-replacing-a-grant)).
+5. The pairing gives no session: after `GRANTED` the consumer signs in like on any other connection ([§6.4](#64-sessions)).
+
+A consumer that can sign in sets `signIn` in every `PairRequest` it sends. A provider that does not offer sign-in ignores it.
 
 ### 5.1 With an invitation
 
@@ -154,27 +226,32 @@ The consumer:
 
 1. Parses the invitation URI and rejects it if `v` is unknown or `exp` has passed.
 2. Dials the provider, using `addr` if given, preferring a `/p2p-circuit/webrtc/` address. Because the dial targets `/p2p/<providerPeerId>`, the secure channel guarantees the consumer talks to the peer named in the invitation, even through a relay. The consumer MUST abort if the connection's remote PeerId differs.
-3. Fetches the manifest and checks that `ucepVersion ≥ 2` and that `pairingModes` contains `INVITATION`.
-4. Sends `Request { pair: PairRequest }` with `extensionId`, `invitationId`, the requested `scopes` (a subset of the offered ones; by default all of them), `proof`, a `label`, and optionally `did` and `didProof` ([§9](#9-binding-a-did-optional)).
+3. Fetches the manifest and checks that `ucepVersion ≥ 2` and that `pairingModes` contains `INVITATION`. When the manifest sets `signIn` ([§6.1](#61-offering-sign-in)), a consumer that cannot sign in stops here, and one that can binds a DID.
+4. Sends `Request { pair: PairRequest }` with `extensionId`, `invitationId`, the requested `scopes` (a subset of the offered ones; by default all of them), `proof`, a `label`, `signIn` if it can sign in, optionally `did` and `didProof` ([§9](#9-binding-a-did-optional)), and optionally `replaceGrantId` and `replaceProof` ([§5.3](#53-pairing-again-replacing-a-grant)).
 
-The provider MUST perform these checks **in this order** and answer `PairResponse { status: DENIED, errorCode }` at the first failure:
+A provider that offers sign-in first checks that the request sets `signIn`, and answers `PairResponse { status: DENIED, errorCode: PAIRING_DISABLED }` when it does not. It does so before it looks at the invitation: the invitation is neither used nor counted as failed ([ucep.md §10.1](./ucep.md#101-revision-3-and-an-older-consumer)).
+
+The provider MUST then perform these checks **in this order** and answer `PairResponse { status: DENIED, errorCode }` at the first failure:
 
 1. The invitation exists and belongs to `extensionId` → else `INVITATION_UNKNOWN`.
 2. It has not been used (granted or denied) → else `INVITATION_USED`.
 3. `now ≤ expiresAt` → else `INVITATION_EXPIRED`.
 4. Every requested scope was offered → else `SCOPE_NOT_OFFERED`.
 5. The proof equals the HMAC it computes, compared in constant time → else `PAIRING_PROOF_INVALID`.
-6. If the extension requires a DID ([§9](#9-binding-a-did-optional)), `did` is set → else `DID_REQUIRED`.
+6. If the extension requires a DID ([§9](#9-binding-a-did-optional)), or the provider offers sign-in, `did` is set; and at a provider that offers sign-in `didProof` is not `RAW` where the extension's document allows no `RAW` statement ([§9](#9-binding-a-did-optional)) → else `DID_REQUIRED`.
 7. If `did` is set, `didProof` verifies ([§9](#9-binding-a-did-optional)) → else `DID_SIGNATURE_INVALID`.
+8. If `replaceGrantId` is set, the three conditions of [§5.3](#53-pairing-again-replacing-a-grant) hold → else `REPLACE_REFUSED`. A provider that does not offer sign-in skips this check and ignores both fields.
 
 Then either:
 
-- **Immediate grant.** Creating the invitation was the human's consent; the provider stores the grant, marks the invitation used, and answers `GRANTED` with `grantId`, `scopes` and `expiresAt`.
-- **Confirmation.** The provider shows its human the label, the DID (if any), the scopes and the SAS, and answers `PENDING` with a `retryAfterMs`. The consumer shows the same SAS and repeats the identical `PairRequest` on a new stream after `retryAfterMs`. When the human accepts, the next retry gets `GRANTED`; when they decline, `DENIED` with `PAIRING_DENIED`. While pending, only the PeerId that started the pairing may retry; the invitation is marked used when it is granted or denied.
+- **Immediate grant.** Creating the invitation was the human's consent; the provider stores the grant, marks the invitation used, and answers `GRANTED` with `grantId`, `scopes` and `expiresAt`, and at a provider that offers sign-in with `grantSecret`. A pairing that names a grant to replace is never granted this way ([§5.3](#53-pairing-again-replacing-a-grant)).
+- **Confirmation.** The provider shows its human the label, the DID (if any), the scopes and the SAS, and answers `PENDING` with a `retryAfterMs`. The consumer shows the same SAS and repeats the identical `PairRequest` on a new stream after `retryAfterMs`. When the human accepts, the next retry gets `GRANTED`; when they decline, `DENIED` with `PAIRING_DENIED`. While pending, only the PeerId that started the pairing may retry; the invitation is marked used when it is granted or denied. The dialog of a provider that offers sign-in also says what [§2.1](#21-the-grant-secret) asks for, and for a replacement which grant the new one takes the place of.
 
-A provider SHOULD allow at most 5 failed `PairRequest`s per invitation and then invalidate it, and SHOULD rate-limit `PairRequest`s per PeerId.
+A provider SHOULD allow at most 5 failed `PairRequest`s per invitation and then invalidate it, and SHOULD rate-limit `PairRequest`s per connection. A limit per PeerId holds only against a peer that keeps its key: a peer takes a new PeerId at will.
 
-The consumer stores the returned grant. It MUST NOT keep the invitation secret after pairing.
+At a provider that offers sign-in, a repeat of the `PairRequest` that was granted, from the same PeerId, gets the same `GRANTED` again for as long as [§2.1](#21-the-grant-secret) says, and `INVITATION_USED` after that.
+
+The consumer stores the returned grant, with its secret if it has one. It MUST NOT keep the invitation secret after pairing.
 
 ### 5.2 In-band, without an invitation
 
@@ -196,28 +273,30 @@ In this mode the whole pairing runs over libp2p. The consumer found the provider
 
 **Pairing window.** A provider MUST accept in-band requests only while its human has explicitly opened a pairing window in the provider's UI. The window SHOULD close after at most 2 minutes and after the first pairing that is granted. Outside the window the provider answers `DENIED` with `PAIRING_DISABLED`. This keeps unsolicited pairing prompts from appearing on the provider.
 
-**Step 1: commitment.** The consumer draws a 32-byte random `nonceC` and sends `PairRequest` with `extensionId`, the requested `scopes`, a `label`, `commitment = SHA-256(nonceC)` and **empty** `invitationId`, `proof`, `pairingId`, `nonce` and `did`.
+**Step 1: commitment.** The consumer draws a 32-byte random `nonceC` and sends `PairRequest` with `extensionId`, the requested `scopes`, a `label`, `commitment = SHA-256(nonceC)`, `signIn` if it can sign in, and **empty** `invitationId`, `proof`, `pairingId`, `nonce` and `did`.
 
 The provider MUST check, in this order:
 
-1. The pairing window is open → else `PAIRING_DISABLED`.
-2. Every requested scope is listed in the manifest's `scopes` → else `SCOPE_NOT_OFFERED`.
-3. There is no other pending in-band pairing for `connection.remotePeer`, and fewer than 3 pending in-band pairings in total → else `RATE_LIMITED`.
+1. If the provider offers sign-in, the request sets `signIn` → else `PAIRING_DISABLED` ([ucep.md §10.1](./ucep.md#101-revision-3-and-an-older-consumer)).
+2. The pairing window is open → else `PAIRING_DISABLED`.
+3. Every requested scope is listed in the manifest's `scopes` → else `SCOPE_NOT_OFFERED`.
+4. There is no other pending in-band pairing for `connection.remotePeer`, and fewer than 3 pending in-band pairings in total → else `RATE_LIMITED`.
 
 It then draws a random `pairingId` (at least 128 bits) and a 32-byte random `nonceP`, stores `{pairingId, consumerPeerId = connection.remotePeer, commitment, nonceP, scopes, label}` for at most 2 minutes, and answers `PENDING` with `pairingId` and `nonce = nonceP`.
 
-**Step 2: reveal.** The consumer sends `PairRequest` with `extensionId`, `pairingId`, the same `scopes` and `label` as in step 1, `nonce = nonceC`, and optionally `did` and `didProof` ([§9](#9-binding-a-did-optional)) over the in-band transcript below.
+**Step 2: reveal.** The consumer sends `PairRequest` with `extensionId`, `pairingId`, the same `scopes`, `label` and `signIn` as in step 1, `nonce = nonceC`, optionally `did` and `didProof` ([§9](#9-binding-a-did-optional)) over the in-band transcript below, and optionally `replaceGrantId` and `replaceProof` ([§5.3](#53-pairing-again-replacing-a-grant)) over the same transcript.
 
 The provider MUST check, in this order, and drop the pending pairing at the first failure:
 
 1. A pending pairing with this `pairingId` exists and belongs to `connection.remotePeer` → else `PAIRING_UNKNOWN`.
-2. `SHA-256(nonce)` equals the stored `commitment`, and `scopes` and `label` equal the stored ones → else `COMMITMENT_MISMATCH`.
-3. If the extension requires a DID, `did` is set → else `DID_REQUIRED`.
+2. `SHA-256(nonce)` equals the stored `commitment`, and `scopes` and `label` equal the stored ones; at a provider that offers sign-in, `signIn` is set as in step 1 → else `COMMITMENT_MISMATCH`.
+3. If the extension requires a DID, or the provider offers sign-in, `did` is set; and at a provider that offers sign-in `didProof` is not `RAW` where the extension's document allows no `RAW` statement ([§9](#9-binding-a-did-optional)) → else `DID_REQUIRED`.
 4. If `did` is set, `didProof` verifies → else `DID_SIGNATURE_INVALID`.
+5. If `replaceGrantId` is set, the three conditions of [§5.3](#53-pairing-again-replacing-a-grant) hold → else `REPLACE_REFUSED`. A provider that does not offer sign-in skips this check and ignores both fields.
 
-The provider then shows its human the consumer's label, a short form of its PeerId, the DID if any, the requested scopes and the SAS, and answers `PENDING` with `retryAfterMs`. The consumer computes the same SAS and shows it, together with the provider's manifest name and a short form of its PeerId, with the instruction to compare it with the provider's screen.
+The provider then shows its human the consumer's label, a short form of its PeerId, the DID if any, the requested scopes and the SAS, and answers `PENDING` with `retryAfterMs`. A provider that offers sign-in also says what [§2.1](#21-the-grant-secret) asks for, and for a replacement which grant the new one takes the place of. The consumer computes the same SAS and shows it, together with the provider's manifest name and a short form of its PeerId, with the instruction to compare it with the provider's screen.
 
-**Step 3: approval.** The consumer repeats its step-2 request after each `retryAfterMs` until it receives `GRANTED` or `DENIED`, or the pairing expires. The provider's human approves only if both codes match. They MAY grant fewer scopes than requested; the response lists the scopes actually granted. When approved, the provider stores the grant and answers the next retry with `GRANTED`; when declined, with `DENIED` and `PAIRING_DENIED`.
+**Step 3: approval.** The consumer repeats its step-2 request after each `retryAfterMs` until it receives `GRANTED` or `DENIED`, or the pairing expires. The provider's human approves only if both codes match. They MAY grant fewer scopes than requested; the response lists the scopes actually granted. When approved, the provider stores the grant and answers the next retry with `GRANTED`, at a provider that offers sign-in with `grantSecret`; when declined, with `DENIED` and `PAIRING_DENIED`. At a provider that offers sign-in, every request that repeats the step-2 request gets that `GRANTED` for as long as [§2.1](#21-the-grant-secret) says, which counts from the approval, also when the 2 minutes of the pending pairing end in between, and `PAIRING_UNKNOWN` after that.
 
 A provider SHOULD make approval depend on the code: RECOMMENDED is to let the human **type** the six digits the consumer shows, rather than click "matches". A provider MUST NOT offer approval without showing the SAS or asking for it.
 
@@ -239,18 +318,217 @@ A provider SHOULD make approval depend on the code: RECOMMENDED is to let the hu
 
 **Why commit and reveal.** If the code depended only on the two PeerIds, an attacker could generate PeerIds until one produced the same code as a legitimate consumer's. Roughly a million attempts suffice for six digits, and they are cheap. Here the consumer commits to `nonceC` before it learns `nonceP`, and the provider chooses `nonceP` before it learns `nonceC`. Neither side, nor anyone racing them, can steer the code: a code chosen by an attacker matches the legitimate one with probability 10⁻⁶ per attempt, and every attempt costs a visible, rate-limited pairing request.
 
+### 5.3 Pairing again: replacing a grant
+
+At a provider that offers sign-in, a consumer pairs again to get more scopes, or a later expiry. Such a pairing replaces **the grant that the consumer names and proves**, never "the grant of that DID": several apps under one DID stay paired side by side, each with a grant and a secret of its own.
+
+- **Naming the grant.** A `PairRequest` MAY carry `replaceGrantId`, the `grantId` of the grant it replaces, and `replaceProof` ([§4](#4-transcript-and-proof)), made with that grant's secret. Both are sent where `didProof` is sent: with an invitation in the `PairRequest`, in-band in step 2.
+- **Three conditions.** The provider replaces only when
+  1. it holds a grant with that id for this extension which was not revoked or replaced,
+  2. `replaceProof` verifies under that grant's secret, compared in constant time, and
+  3. the new pairing binds that grant's DID.
+
+  A grant that has expired can be named. One that was replaced cannot: of two pairings that name one grant, the first that is granted replaces it, and the other is refused at its approval.
+- **Checked twice.** The provider checks the three conditions at the step [§5.1](#51-with-an-invitation) and [§5.2](#52-in-band-without-an-invitation) give, and again when its human approves. When one fails it answers `DENIED` with `REPLACE_REFUSED`, one code for all three. For a `grantId` it does not hold it computes an HMAC all the same, under a key of its own, so that the answer takes the same time. A refusal at the first check leaves an invitation as it was, counted as one failed request; a refusal at the approval uses it up.
+- **Never without the human.** A pairing that names a grant is never granted at once: the provider uses confirmation ([§5.1](#51-with-an-invitation)), and its dialog says which grant the new one takes the place of.
+- **The provider proves it back.** The `GRANTED` of a replacement carries `replacedProof` ([§4](#4-transcript-and-proof)). A consumer that named a grant and gets `GRANTED` without a `replacedProof` that verifies keeps the old record beside the new one, and tells its user that this is another pairing, not the old one renewed. Without this, any peer that answers `GRANTED` at the provider's address, or a provider that does not know the fields, would make the consumer give up its true grant.
+- **The old grant is gone.** With a `replacedProof` that verifies: at the provider the old secret opens nothing, the old grant's sessions and pending sign-ins end, and the list of grants shows one entry. The consumer drops the old record on all its devices ([§11.1](#111-several-devices)) and accepts no `proofP` under the old secret after that.
+- **Where a grant may be named.** `replacedProof` shows that the peer which granted holds the old secret, and nothing more: whoever holds that secret can make it. If such a peer is the one the pairing reaches, the consumer drops its true record and keeps a grant of that peer's making, while the true provider still holds the old grant. A consumer cannot tell such a peer from its provider by the grant, so it goes by how it reached the peer. In-band, it names a grant only at the PeerId at which that grant was paired, and it keeps that PeerId with the grant. At any other address of the grant ([§6.5](#65-knowing-the-provider)), a pairing that names it runs through an invitation, made on the provider's own screen, at the PeerId that invitation names. An in-band pairing at such an address names no grant, and its grant stands beside the old one.
+- **When a secret may have been copied**, the consumer pairs again through a new invitation and names the grant. Where the provider's libp2p key may have been copied as well, the provider renews it first ([ucep.md §5.2](./ucep.md#52-peerids-and-keys)).
+- **What passes to the new grant.** What the provider keeps per grant passes to the new one: its request ids ([ucep.md §7](./ucep.md#7-commands)), and what the extension keeps per grant, as far as the extension's document does not say otherwise. So a document that speaks of "the same grant" means the grant and those that replaced it.
+- **Without a named grant, a new grant stands beside the others.** Nothing is replaced, and the list of grants shows one entry more.
+- **After a refusal.** A consumer whose pairing was refused with `REPLACE_REFUSED` MAY pair once more without naming a grant, and tells its user that the old pairing was not taken over.
+
+The cost:
+
+- A consumer that lost all its data cannot name its old grant. It shows up as a second entry until the user removes the first, and what the provider remembered for the first does not carry over.
+- A replacement is not atomic. A consumer that did not receive the `GRANTED` of a replacement, not even on a repeat ([§2.1](#21-the-grant-secret)), has lost the old grant and not got the new one. A relay that sees only the sizes and times of streams can bring that about. It pairs once more as if it had lost its data, and the grant it never received stays in the provider's list until its user removes it.
+- A grant without a secret cannot be named. The first pairing at a provider that has begun to offer sign-in therefore takes nothing over from the grant the consumer had there before ([§6.1](#61-offering-sign-in)).
+
 ## 6. Authorizing commands
 
 For every `CommandRequest` the provider:
 
 1. Looks up the manifest entry of `command`. If its `scope` is empty, the command is public: execute it.
-2. Otherwise finds the grant for `(extensionId, connection.remotePeer)`.
-   - No grant → `PAIRING_REQUIRED`.
+2. Otherwise finds the grant:
+   - a provider that offers sign-in for the extension ([§6.1](#61-offering-sign-in)): the grant of the session that the connection of this stream holds for `extensionId` ([§6.4](#64-sessions));
+   - any other provider: the grant for `(extensionId, connection.remotePeer)`.
+
+   Then:
+   - No session, or no grant → `PAIRING_REQUIRED`.
    - Grant expired → `GRANT_EXPIRED`.
    - Scope not in the grant → `SCOPE_MISSING`.
 3. Executes the command and updates `lastUsedAt`.
 
-The provider MUST NOT take the consumer's identity from any message field. A grant belongs to one PeerId; a consumer whose PeerId changes (new device, lost key) MUST pair again. Consumers that want to keep their grants across restarts therefore MUST persist their libp2p private key.
+The provider MUST NOT take the consumer's identity, or its grant, from any field of a `CommandRequest`. A command names no grant: the connection it arrives on does.
+
+At a provider that does not offer sign-in a grant belongs to one PeerId; a consumer whose PeerId changes (new device, lost key, a new key on every start) MUST pair again there. A consumer that wants to keep such a grant across restarts therefore MUST persist its libp2p private key.
+
+**That kind of grant is kept for the change-over only, and it is ending.** It is the one place where a grant still depends on a PeerId staying the same, which no design may ([ucep.md §5.2](./ucep.md#52-peerids-and-keys)). It is here so that the apps that exist can change one after the other ([§6.1](#61-offering-sign-in)); a later revision removes it. A grant without a DID exists only at such a provider: where sign-in is offered, every grant binds a DID, no grant is opened by its secret alone, and there is no sign-in without a statement ([§2.1](#21-the-grant-secret)).
+
+### 6.1 Offering sign-in
+
+A provider chooses, per extension, whether the grants of that extension are opened by signing in. It says so with `signIn = true` in the extension's manifest ([ucep.md §6](./ucep.md#6-manifest)); this document calls that **offering sign-in**. A provider that serves several versions of one extension sets `signIn` the same in the manifest of each: grants are kept per extension, not per version. Then there is **one kind of grant**:
+
+- **Sessions only.** The provider serves that extension's commands with a scope on sessions only ([§6.4](#64-sessions)). It keeps no grant that belongs to a PeerId, and the sentences of [§6](#6-authorizing-commands) on one PeerId per grant and on keeping the libp2p key do not hold for it.
+- **No grant of the old kind lives on beside it.** A grant made before the provider offered sign-in has no secret ([§2.1](#21-the-grant-secret)). The provider revokes it when it begins to offer sign-in, so that it does not come back if the provider stops. A provider that offers sign-in does not go back: if it stops all the same, its grants with a secret open nothing until it offers sign-in again.
+- **A consumer that cannot sign in cannot use such a provider.** So that it learns this at once, a `PairRequest` says that the consumer can sign in ([§5](#5-pairing-exchange)), and the provider answers a request without that word with `DENIED` and `PAIRING_DISABLED`. Otherwise an older consumer would pair and then meet `PAIRING_REQUIRED` for good. [ucep.md §10.1](./ucep.md#101-revision-3-and-an-older-consumer) says step by step what such a consumer meets.
+- **Public commands and the manifest** are answered for every peer, as before.
+
+There is no released state to keep compatible: this specification is a working draft, and every app known to use it is updated before a provider offers sign-in.
+
+**The order of the change** (informative). Consumers learn to sign in first, and keep working at providers that do not offer it. Then a provider begins to offer sign-in. Then each consumer pairs with it once more.
+
+**What that pairing loses.** It cannot name the old grant, which has no secret ([§5.3](#53-pairing-again-replacing-a-grant)). What the provider kept for the old grant does not carry over: its request ids, and what the extension kept for it. A consumer finishes what it has open under the old grant before its provider begins to offer sign-in; an extension's document says what that is.
+
+### 6.2 The statement
+
+The DID's key signs once per PeerId, for at most 24 hours. The **statement** is the UTF-8 encoding of these five lines, joined with a single `\n` (0x0A), without a trailing newline:
+
+| Line | Content |
+|------|---------|
+| 1 | The literal string `ucep-session-v1` |
+| 2 | The DID |
+| 3 | The consumer's PeerId, base58btc string |
+| 4 | The time of issue, in Unix seconds |
+| 5 | The end, in Unix seconds |
+
+Times are decimal digits, at most 15, without a sign and without leading zeros. The **statement proof** is a `DidProof` of [§9](#9-binding-a-did-optional) in which `SHA-256(statement)` takes the place of `transcriptHash`. A statement and the fields of its proof (`signature`, `authenticatorData`, `clientDataJSON`) are together at most 4 KiB (4096 bytes).
+
+- **`WEBAUTHN` is the rule.** The proof is an assertion with these 32 bytes as its challenge, checked as [§9](#9-binding-a-did-optional) checks one. In addition the **UV flag** (user verified, `0x04`) MUST be set in `authenticatorData` beside the UP flag: the authenticator verified its user, with a PIN or with biometrics. The UP flag alone is enough for the DID proof of a pairing, and not for a statement. A consumer asks for the assertion with `userVerification: "required"`.
+- **`RAW` only where the extension allows it.** A signature over these 32 bytes counts as a statement proof only where the extension's document says explicitly that a statement may be `RAW`. A document that says nothing does not allow it. This is for a consumer whose key lies in the app: a test consumer, or one with no person behind it ([§9](#9-binding-a-did-optional)).
+- **Why.** A statement, together with the grant's secret, opens the grant for up to a day. Where a grant opens personal data, a person who was verified should have been at the device when the statement was made.
+- **What the flag is worth.** The authenticator sets the flags and signs them. Nobody without the key can add one, and whoever reaches an authenticator without its PIN or its user's finger gets no statement from it. A provider cannot tell a passkey from a key that an app holds, though: whoever holds the DID's private key can make an assertion with any flags. The rule binds a consumer and what its user's authenticator does. It is not proof to the provider that a person was there ([SECURITY.md](./SECURITY.md#signing-in)).
+
+A provider MUST refuse a statement
+
+- which is not exactly the five lines above,
+- which, with the fields of its proof, is larger than 4 KiB,
+- whose proof is of a format that does not count for this extension: `RAW` where its document does not allow that, or a format the provider does not know,
+- whose proof does not verify under the DID of its second line, or is `WEBAUTHN` without the UV flag; a DID whose key the provider cannot read from the DID counts as one whose proof does not verify,
+- whose PeerId is not `connection.remotePeer`,
+- whose end is not after its issue, or more than 24 hours (86 400 seconds) after it,
+- whose issue is more than 2 minutes (120 seconds) ahead of the provider's clock,
+- or whose end has passed: `now > end`.
+
+What a statement says: the person's key signed for this PeerId, at some time before the statement's end. A statement can be signed ahead for a later day, and the provider cannot tell when it was made.
+
+- **One statement, many sign-ins.** A consumer uses one statement for every connection and every provider while it keeps that PeerId. With a passkey that is one assertion per PeerId and day.
+- **Its own clock.** A consumer never issues a statement by any clock but its own, also not when a provider tells it another time ([§6.3](#63-signing-in)). It MUST NOT sign a statement whose time of issue is later than its own clock: a statement for a later day would lie ready for whoever copies it.
+- **A statement alone opens nothing.** A signature that somebody else got from the DID's key, such as another page under the passkey's relying party ID or a server that chose the challenge, is useless without the grant secret. So is a statement without the libp2p key of the PeerId it names.
+- **A statement is evidence.** It is signed and can be checked by anyone. A provider keeps a statement no longer than the session it opened, and neither side logs one ([§11](#11-storage)).
+
+### 6.3 Signing in
+
+A sign-in is two requests on new streams of **one connection**, shaped like an in-band pairing ([§5.2](#52-in-band-without-an-invitation)): the consumer sends `Request { signIn: SignInRequest }`, the provider answers `Response { signIn: SignInResponse }`. Each side takes the other's PeerId from the connection, never from a message. Hex is lower case. `nonceC` and `nonceP` are 32 random bytes each. A `signInId` is random, at least 128 bits, at most 64 characters from `[A-Za-z0-9_-]`. Both requests carry `extensionId`. A provider answers a request whose fields are not of these forms, such as a nonce or a proof that is not 32 bytes or an id outside its alphabet, with `SIGN_IN_FAILED`. A consumer that gets a `PENDING` whose fields are not of these forms stops, as for a `proofP` that does not verify.
+
+```
+ Provider                                          Consumer
+                ◀── SignInRequest {grantId, nonce = nonceC, proof = proofA} ──
+ holds the grant, proofA verifies; picks signInId, nonceP
+                ─── SignInResponse PENDING {signInId, nonce = nonceP, proof = proofP} ─▶
+                                                    proofP verifies, else stop
+                ◀── SignInRequest {signInId, did, statement, statementProof, proof = proofC} ──
+ proofC, then the statement, then the DID
+                ─── SignInResponse GRANTED {scopes} ──────────────────────────▶
+ the connection holds a session
+```
+
+Two texts are proved. Each is the UTF-8 encoding of its lines, joined with `\n`, without a trailing newline, as in [§4](#4-transcript-and-proof).
+
+`ask`, six lines:
+
+| Line | Content |
+|------|---------|
+| 1 | The literal string `ucep-sign-in-v1` |
+| 2 | `extensionId` |
+| 3 | `grantId` |
+| 4 | Provider PeerId, base58btc string |
+| 5 | Consumer PeerId, base58btc string |
+| 6 | `nonceC`, lowercase hex |
+
+`transcript`, eight lines:
+
+| Line | Content |
+|------|---------|
+| 1 | The literal string `ucep-sign-in-v1` |
+| 2 | `extensionId` |
+| 3 | `grantId` |
+| 4 | `signInId` |
+| 5 | Provider PeerId, base58btc string |
+| 6 | Consumer PeerId, base58btc string |
+| 7 | `nonceC`, lowercase hex |
+| 8 | `nonceP`, lowercase hex |
+
+Three proofs, each 32 bytes, each compared in constant time:
+
+```
+proofA = HMAC-SHA256(key = grantSecret, message = "ask\n"      ‖ ask)
+proofP = HMAC-SHA256(key = grantSecret, message = "provider\n" ‖ transcript)
+proofC = HMAC-SHA256(key = grantSecret, message = "consumer\n" ‖ transcript ‖ "\n" ‖ hex(SHA-256(statement)))
+```
+
+The words in quotes are their UTF-8 bytes with one `\n` (0x0A); `hex(…)` is 64 lowercase hex characters.
+
+**Step 1: the consumer asks.** It sends `extensionId`, `grantId`, `nonce = nonceC` and `proof = proofA`, with `signInId` empty.
+
+**Step 2: the provider proves the grant.** A provider that holds a grant with this id for this extension which was not revoked or replaced, and for which `proofA` verifies, draws `signInId` and `nonceP`, keeps a pending sign-in, and answers `PENDING` with `signInId`, `nonce = nonceP` and `proof = proofP`. Otherwise it gives the one failure answer, `DENIED` with `SIGN_IN_FAILED`, and keeps nothing pending. For a `grantId` it does not hold it computes an HMAC all the same, under a key of its own, so that the answer takes the same time. A grant that has expired is answered like any other here; the consumer learns of the expiry in step 4.
+
+**Step 3: the consumer checks and proves.** It checks `proofP`. A peer that cannot make it is not the provider this grant came from, and the consumer sends it nothing more: no DID, no statement, no command of that extension. Otherwise it sends `extensionId`, `signInId`, `did`, `statement`, `statementProof` ([§6.2](#62-the-statement)) and `proof = proofC`.
+
+**Step 4: the provider opens the session.** It MUST check, in this order, and drops the pending sign-in whatever the outcome:
+
+1. A pending sign-in with this `signInId` exists and belongs to this connection and this `extensionId`, and its grant was not revoked or replaced since → else `SIGN_IN_FAILED`.
+2. `proofC` verifies → else `SIGN_IN_FAILED`.
+3. The grant has not expired → else `GRANT_EXPIRED`.
+4. The statement and its proof pass [§6.2](#62-the-statement), and `did` equals the statement's second line → else `STATEMENT_REFUSED`, with `providerTime`, the provider's clock in Unix seconds.
+5. This DID is the grant's, compared as strings in the spelling of [§9](#9-binding-a-did-optional) → else `DID_MISMATCH`.
+
+It then answers `GRANTED` with the grant's scopes. From then on this connection holds a session ([§6.4](#64-sessions)). The answer names no end: a session ends with its connection or its statement.
+
+- **No person is needed for the proofs.** They give what the statement cannot: freshness, and that this sign-in is for this provider and this grant.
+- **Failures.** Until `proofC` has verified, every failure gets the one answer, `SIGN_IN_FAILED`, and counts per connection. A provider SHOULD allow only a few failures per connection (RECOMMENDED: 5) and MAY answer every further sign-in request on that connection with `RATE_LIMITED`, which tells nothing about a grant. After `proofC` the provider says why it refuses: `GRANT_EXPIRED`, `STATEMENT_REFUSED` or `DID_MISMATCH`. It does not say `DID_MISMATCH` before the statement's proof has verified. From then on limits count per grant, and the provider answers `RATE_LIMITED` with `retryAfterMs`. It never answers for a grant in this way before `proofC` has verified: before that, `RATE_LIMITED` is for the connection and comes whatever `grantId` was sent. A provider that does not offer sign-in for the extension answers every `SignInRequest` with `SIGN_IN_FAILED`. A limit per grant only slows sign-ins down; it never refuses the grant altogether, since a holder of the secret alone can spend it.
+- **The clock.** A consumer whose statement was refused compares `providerTime` with its own clock and shows its user the provider's time when the two differ. It does not sign a statement for the provider's time ([§6.2](#62-the-statement)).
+- **`GRANT_EXPIRED` and the consumer's own record.** Whoever holds a grant's secret can give this answer. For a grant with a secret a consumer acts on `GRANT_EXPIRED`, from a sign-in or from a command, only when `expiresAt` of its own record has passed. Otherwise it tells its user what the provider said, and starts no pairing by itself.
+- **A pending sign-in** belongs to the connection that started it, and a second request on any other connection gets `SIGN_IN_FAILED`. It is used once and lasts at most 2 minutes. A provider keeps one per connection and extension, where a new first request takes the place of the one before, and at least as many per grant as it allows sessions ([§6.4](#64-sessions)). When a grant has no place left, its oldest pending sign-in goes.
+- **A sign-in that broke off.** A consumer whose `proofP` verified and whose second request fails with `SIGN_IN_FAILED` or `RATE_LIMITED`, or whose connection closed in between, starts again with the first request, on the connection it now has, a few times (RECOMMENDED: 3) and with a pause that grows. The provider had proved the grant; that is no refusal.
+- **A refused consumer.** `SIGN_IN_FAILED` in answer to a first request, or a `proofP` that does not verify, counts as a peer that did not prove the grant. Any other first answer without a `proofP` that verifies proves nothing either, and neither does a stream that is reset or closed without an answer. The consumer acts on no code in such an answer, also not on `GRANT_EXPIRED`; it tries again as for a sign-in that broke off, and then takes the peer for one that did not prove the grant. A consumer that keeps its records in a shared store ([§11.1](#111-several-devices)) reads the store again first; a record that was replaced or removed there is the answer. Otherwise it does not start a pairing by itself. It looks for a newer address of its provider ([§6.5](#65-knowing-the-provider)), and then tells its user that the app at this address did not prove the grant. The grant may have been revoked, or another peer may answer there: the consumer cannot tell which ([§8](#8-revocation-and-expiry)).
+- **Every connection is proved.** A consumer that holds a grant with a secret for an address checks `proofP`, under one of the grants it holds for that address, on every connection to it before it sends any command of the extension on it: also one that the manifest it got there calls public, and whatever that manifest says about `ucepVersion`, `signIn` or scopes. For a command without a scope `proofP` is enough, so the first request and its answer do, without a statement; for a command with a scope the consumer signs in ([§6.4](#64-sessions)). A manifest is public and unsigned, and a peer that holds a provider's libp2p key can serve one of an older revision, or one in which every command is public. The consumer takes a manifest as its provider's word only when it was fetched on a connection on which `proofP` verified. A manifest without `signIn` at such an address is no reason to send a command there, and no reason to pair there by itself.
+- **On a limited connection** a sign-in works like every other request ([ucep.md §5.1](./ucep.md#51-browser-mobile-and-relayed-connections)): both requests and both answers are far below 64 KiB.
+
+### 6.4 Sessions
+
+- **A session is one connection that signed in.** A provider that offers sign-in answers a command with a scope only on a stream of such a connection: [§6](#6-authorizing-commands) finds the grant by the connection's session, not by `connection.remotePeer`.
+- **A pairing gives no session.** After `GRANTED` the consumer signs in like on any other connection.
+- **It ends** when the connection closes, when its statement ends, and when the grant expires, is revoked or is replaced. A command on a connection whose session has ended gets `PAIRING_REQUIRED`, or `GRANT_EXPIRED` when the grant expired.
+- **The grant is not touched by this.** It lasts until its user revokes it or it expires ([§8](#8-revocation-and-expiry)). Only the proof is repeated, by the apps and without a person.
+- **One session per connection and extension.** A new sign-in on a connection for that extension takes the place of the one before when it is answered with `GRANTED`, also when it is for another grant, and counts once toward the grant's limit. A sign-in that fails leaves the session as it was. So a connection that outlives its statement carries on with a new sign-in.
+- **A limit per grant.** A provider limits the live sessions of one grant. RECOMMENDED: 8, so that a few devices work side by side, each with a relayed and a direct connection. When no place is left, the session that was unused for the longest time goes. The consumer it belonged to signs in again when it next needs it, without its user.
+- **Never kept.** Sessions and pending sign-ins live in memory, per device, and end with the provider's process ([§11](#11-storage)).
+
+**The consumer signs in on every connection it uses.** A consumer does not stay on one connection: it reuses one, dials a new one, or takes a direct connection in place of a relayed one ([ucep.md §5.1](./ucep.md#51-browser-mobile-and-relayed-connections)), and two requests in a row can run on different connections. Therefore:
+
+1. A consumer keeps, per open connection and grant, whether that connection signed in.
+2. Before it sends a command with a scope, it picks the connection, signs in on it if it has not, and opens the command's stream **on that connection** (js-libp2p: `connection.newStream`, not `dialProtocol` on the peer, which may pick another connection).
+3. When a second connection to the same peer comes up, for example a direct one beside a relayed one, that connection signs in for itself before it is used. A session does not pass from one connection to another.
+4. A consumer that gets `PAIRING_REQUIRED` on a connection, for a grant whose secret it holds, signs in on that connection before it asks its user to pair, and then sends the command again. That answer ran nothing ([ucep.md §7](./ucep.md#7-commands)), so the same `requestId` is used again.
+5. It signs in only on connections it uses, and with the statement it has while that lasts.
+
+**Unpairing.** An `UnpairRequest` ([§8](#8-revocation-and-expiry)) is answered only on a connection that holds a session of the grant it names. On any other it gets the answer of an unknown `grantId`.
+
+**The cost:** two short requests on every new connection, with no person and the same statement. Relayed connections are short and carry little ([ucep.md §5.1](./ucep.md#51-browser-mobile-and-relayed-connections)), so that is often, and each sign-in spends some of what a relayed connection may carry. Nothing of this is measured.
+
+**Two assertions around a first pairing.** The DID proof of a pairing is not a statement, and a statement is not the proof of a pairing ([§9](#9-binding-a-did-optional)). A consumer whose DID is a passkey is therefore asked twice around a first pairing: once for the binding, and once for its first statement. A consumer that cannot make a statement which the extension takes cannot use such a provider, and SHOULD find that out before it pairs: a statement names no provider, so it can make its first one before the `PairRequest`.
+
+### 6.5 Knowing the provider
+
+The provider needs no DID and no lasting key. The consumer knows its provider by `proofP`, at whatever PeerId and on every connection. So a provider may renew its libp2p key ([ucep.md §5.2](./ucep.md#52-peerids-and-keys)), and nothing else has to vouch for it.
+
+- **First contact** is as before: the invitation or the provider link names a PeerId, and the connection proves it ([§5.1](#51-with-an-invitation), [ucep.md §4.2](./ucep.md#42-adding-a-provider-by-peerid)).
+- **A changed address travels the way the link went.** For a user's own apps, the user hands the consumer a new provider link. The consumer signs in at the new address with the grant it holds, and when `proofP` verifies it keeps the new address with the grant, beside those it had. No new pairing is needed. An extension's document MAY give consumers another way to learn a new address.
+- **An address is a hint.** A consumer tries a grant at a new address only when its user, or a source that the extension's document names, said that its provider is there. It does not offer its grants to peers it merely met: a first request tells the peer which `grantId` the consumer holds. At a new address it tries only the grant its user chose, or the one whose provider is said to be there, not every grant it holds for that extension.
+- **A new address is added, not swapped.** Whoever holds a grant's secret can make `proofP`, and one link from such a peer would otherwise move the grant's record to it for good. A consumer keeps the addresses at which the grant was proved before, and tries all of them, not only the one that proved it last. It drops one only when its user removes it, or when it tried that address for some time (RECOMMENDED: 30 days) and the grant was not proved there. It never drops the only one by age. It SHOULD tell its user when a grant is proved at a PeerId for the first time.
+- **One secret proves both directions.** Whoever holds a grant's secret can make `proofP`, so the consumer's copy of the secret lets its holder pose as the provider to that consumer ([SECURITY.md](./SECURITY.md#signing-in)). A key of the provider's own per grant may be added later: `GRANTED` would carry a public key, and `proofP` would become a signature.
 
 ## 7. Errors
 
@@ -264,21 +542,42 @@ In addition to the command errors in [ucep.md §8](./ucep.md#8-errors):
 | `PAIRING_PROOF_INVALID` | HMAC does not match (wrong secret, wrong PeerIds, altered scopes or DID) |
 | `SCOPE_NOT_OFFERED` | A requested scope was not in the invitation (in-band: not in the manifest) |
 | `DID_SIGNATURE_INVALID` | `didProof` does not verify |
-| `DID_REQUIRED` | The extension requires a bound DID ([§9](#9-binding-a-did-optional)) and the request has none |
+| `DID_REQUIRED` | The extension requires a bound DID ([§9](#9-binding-a-did-optional)), or the provider offers sign-in ([§2.1](#21-the-grant-secret)), and the request has none. Also: the provider offers sign-in and the request's `didProof` is `RAW` where the extension's document allows no `RAW` statement ([§9](#9-binding-a-did-optional)) |
 | `PAIRING_DENIED` | The provider's human declined |
-| `PAIRING_DISABLED` | In-band request outside an open pairing window, or the mode is not offered |
+| `PAIRING_DISABLED` | In-band request outside an open pairing window, or the mode is not offered. Also: the provider offers sign-in and the `PairRequest` does not set `signIn` ([§6.1](#61-offering-sign-in)) |
 | `PAIRING_UNKNOWN` | In-band: no pending pairing with this `pairingId` for this peer (expired or dropped) |
-| `COMMITMENT_MISMATCH` | In-band: the revealed nonce, scopes or label do not match step 1 |
+| `COMMITMENT_MISMATCH` | In-band: the revealed nonce, scopes or label do not match step 1, or `signIn` is not set as it was there |
 
-Providers SHOULD NOT reveal more than the code; in particular the `error` text MUST NOT contain the expected proof.
+Since revision 3:
+
+| Code | When |
+|------|------|
+| `SIGN_IN_FAILED` | Sign-in: the one answer to every failure before `proofC` has verified: a `grantId` the provider does not hold, a grant that was revoked or replaced, a wrong `proofA` or `proofC`, a `signInId` that is unknown, used, expired or of another connection ([§6.3](#63-signing-in)) |
+| `STATEMENT_REFUSED` | Sign-in, after `proofC`: the statement or its proof was refused ([§6.2](#62-the-statement)), or `did` is not the statement's DID. The answer carries `providerTime` |
+| `DID_MISMATCH` | Sign-in, after the statement's proof: the statement's DID is not the grant's |
+| `REPLACE_REFUSED` | Pairing: the grant named in `replaceGrantId` is not replaced; one code for the three conditions of [§5.3](#53-pairing-again-replacing-a-grant) |
+
+A sign-in is also answered with `GRANT_EXPIRED` (after `proofC`) and with `RATE_LIMITED` ([§6.3](#63-signing-in)).
+
+- **To an older consumer, no new code.** A decoder of revision 2 may fail on an error code it does not know and lose the whole answer ([ucep.md §10](./ucep.md#10-versioning-and-compatibility)). A provider therefore sends the four codes of revision 3 only where a revision-2 consumer cannot receive them: in a `SignInResponse`, and in a `PairResponse` to a `PairRequest` that sets `signIn`. The refusal that an older consumer meets is `PAIRING_DISABLED`, a code of revision 2.
+- **The text beside it.** With that `PAIRING_DISABLED` a provider SHOULD set `error` to a sentence its consumer can show, for example "This app needs an update before it can pair here."
+
+Providers SHOULD NOT reveal more than the code; in particular the `error` text MUST NOT contain the expected proof, and the answer to a failed sign-in MUST NOT tell which of the reasons of `SIGN_IN_FAILED` applied.
 
 ## 8. Revocation and expiry
 
-- **By the provider.** The provider's UI MUST list grants (label, DID, scopes, created, last used) and let the human revoke any of them. Revocation takes effect for the next command.
-- **By the consumer.** The consumer MAY send `Request { unpair: UnpairRequest { grantId } }`. The provider deletes the grant if it belongs to `connection.remotePeer` and answers `success = true`. A consumer SHOULD unpair when its user removes the integration.
-- **Expiry.** A grant MAY carry `expiresAt`. The consumer SHOULD prompt for re-pairing before it expires.
+- **By the provider.** The provider's UI MUST list grants (label, DID, scopes, created, last used) and let the human revoke any of them. Revocation takes effect for the next command. At a provider that offers sign-in, revoking a grant ends all its sessions and pending sign-ins at once, and its secret opens nothing from then on. The list SHOULD show the last sign-in beside the last use, and how many connections are signed in now. It shows connections, not devices: the provider cannot tell which device a session comes from ([§11.1](#111-several-devices)).
+- **By the consumer.** The consumer MAY send `Request { unpair: UnpairRequest { grantId } }`. A consumer SHOULD unpair when its user removes the integration.
+  - A provider that offers sign-in answers it only on a connection that holds a session of the grant it names ([§6.4](#64-sessions)): it deletes the grant, ends its sessions and answers `success = true`. A consumer therefore signs in before it unpairs.
+  - Any other provider deletes the grant if it belongs to `connection.remotePeer` and answers `success = true`.
+  - In every other case the provider answers `success = false` with `INVALID_ARGUMENTS`: the same answer for a `grantId` it does not hold and for a grant that this connection may not unpair. So a `grantId` alone removes nothing and tells nothing.
+- **Expiry.** A grant MAY carry `expiresAt`. The consumer SHOULD prompt for re-pairing before it expires. A grant that has expired can still be named in a pairing that replaces it ([§5.3](#53-pairing-again-replacing-a-grant)). A provider SHOULD remove a grant that has been expired for some time (RECOMMENDED: 30 days), so that it does not keep the secret readable for good; a grant that was removed cannot be named.
 
-There is no notification of revocation; the consumer learns it from `PAIRING_REQUIRED` on its next call.
+There is no notification of revocation. At a provider that does not offer sign-in the consumer learns it from `PAIRING_REQUIRED` on its next call. At one that does, a revocation ends the session, so the next command gets `PAIRING_REQUIRED`, and the sign-in that follows gets `SIGN_IN_FAILED` in answer to its first request. That is also what a peer answers which is not the provider. The consumer acts as [§6.3](#63-signing-in) says for a refused consumer: it starts no pairing by itself and tells its user.
+
+**Revoking ends half of a secret.** A revoked or replaced grant's secret opens nothing at the provider. A consumer that still holds the record keeps taking whoever holds that secret for its provider, since no answer it can trust tells it of the revocation. That ends only when the consumer drops the record: after it paired again, or when its user removes the integration.
+
+**A provider's other devices.** A provider that shares its grants among its user's devices ([§11.1](#111-several-devices)) learns of a revocation or a replacement made on another device only when the store has synced. Until then that device still answers.
 
 ## 9. Binding a DID (optional)
 
@@ -293,7 +592,17 @@ For P-256 (multicodec `0x1200`) the `did:key` carries the compressed point (33 b
 
 **Required by an extension.** An extension's document MAY require a bound DID for pairing with it, for example when its grants open personal data. The provider then answers a `PairRequest` without `did` with `DENIED` and `DID_REQUIRED`, at the step [§5.1](#51-with-an-invitation) and [§5.2](#52-in-band-without-an-invitation) give, and a consumer that cannot bind a DID cannot pair with that extension. The consumer learns the requirement from the extension's document.
 
-A bound DID is **attribution, not authentication**: the grant still belongs to the PeerId. Future revisions may use the DID for grants that survive a change of device ([§12](#122-capability-tokens)).
+**Required by a provider that offers sign-in.** Such a provider requires a bound DID for every pairing with that extension, whatever the extension's document says, and answers in the same way ([§2.1](#21-the-grant-secret)). The consumer learns this from `signIn` in the manifest. A grant without a DID exists only at a provider that does not offer sign-in ([§6](#6-authorizing-commands)).
+
+**A DID that can sign in.** At a provider that offers sign-in, the DID of a pairing is the one whose key signs the statements afterwards ([§6.2](#62-the-statement)), and the format of `didProof` says which kind of key that is: one that proves with `RAW` lies in the app, and makes no `WEBAUTHN` statement. Where the extension's document does not allow a `RAW` statement, such a provider therefore answers a `PairRequest` whose `didProof.format` is `RAW` with `DENIED` and `DID_REQUIRED`, at the step where it checks that `did` is set. That consumer would otherwise pair and then never sign in. A `didProof` of a format the provider does not know is a proof that does not verify (`DID_SIGNATURE_INVALID`). What the proof of a pairing itself must show does not change: with `WEBAUTHN` the UP flag, as above. So a provider cannot tell at the pairing whether a passkey will verify its user for a statement; the consumer finds that out ([§6.4](#64-sessions)).
+
+**A consumer with no person behind it**, such as a test consumer or a helper that runs by itself, names a key of its own as its DID and proves with `RAW`. It pairs with a provider that offers sign-in only where the extension's document allows a `RAW` statement.
+
+**What the DID is for.**
+
+- At a provider that does not offer sign-in, a bound DID is **attribution, not authentication**: the grant still belongs to the PeerId.
+- At a provider that offers sign-in, the DID is one of the two things that open the grant ([§2.1](#21-the-grant-secret)): its key signs the statement of every session ([§6.2](#62-the-statement)). It is still not enough alone. The DID names the person, not the app, and the grant's secret names the app that stood in the pairing dialog.
+- The proof of a pairing and the proof of a statement are different signatures over different bytes: the first over the pairing's `transcriptHash`, the second over `SHA-256(statement)`. A provider MUST NOT take one for the other. A statement that could prove the DID of a pairing would be enough to stand in a pairing dialog under that person's name for its 24 hours, at any provider. The two are also checked differently: a statement's `WEBAUTHN` proof needs the UV flag, and its `RAW` proof counts only where the extension allows it ([§6.2](#62-the-statement)).
 
 ## 10. Scope names
 
@@ -314,11 +623,27 @@ Rules:
 ## 11. Storage
 
 - The provider stores grants durably and, where the platform allows, encrypted at rest.
+- A provider that offers sign-in keeps each grant's secret **readable**: it computes HMACs with it, so it cannot keep a hash of it in its place. The secret is as safe as the store it lies in.
 - The provider stores, for open invitations, the secret or a key derived from it; it MUST delete the secret once the invitation is used, expired or cancelled.
-- The consumer stores its libp2p private key and its grants durably and SHOULD encrypt them at rest.
-- Pending in-band pairings, with their nonces, are deleted when granted, denied or expired.
-- In a browser, "durably" means IndexedDB (or OPFS) of the app's origin; the libp2p private key SHOULD be encrypted there, e.g. with a key derived from a passkey. A consumer that creates a new PeerId on every page load loses all its grants.
-- Neither side logs secrets, proofs, nonces or invitation URIs.
+- The consumer stores its grants durably, with their secrets, and SHOULD encrypt them at rest.
+- **The libp2p key.** For its grants with a secret a consumer need not keep its libp2p private key: it MAY take a new PeerId on every start ([ucep.md §5.2](./ucep.md#52-peerids-and-keys)). For a grant at a provider that does not offer sign-in it MUST keep the key for as long as that grant should last ([§6](#6-authorizing-commands)). Such a grant is lost with the PeerId.
+- **What is kept for a reload.** A consumer MAY keep a libp2p key and its statement for the statement's time, so that a reload asks no passkey. It keeps them on that device only, never in a store its devices share ([§11.1](#111-several-devices)): a PeerId belongs to one device. It then keeps its grant secrets readable beside them: whoever copies that storage holds the grants until the statement ends, and the secrets after it.
+- Pending in-band pairings and pending sign-ins, with their nonces, are deleted when granted, denied or expired. A provider that offers sign-in keeps the answer of a granted pairing until the time [§2.1](#21-the-grant-secret) gives, and then deletes it.
+- Sessions and pending sign-ins are never written to a durable store.
+- In a browser, "durably" means IndexedDB (or OPFS) of the app's origin; what is kept there SHOULD be encrypted, e.g. with a key derived from a passkey. A consumer that creates a new PeerId on every page load keeps its grants with a secret and loses every grant at a provider that does not offer sign-in.
+- Neither side logs secrets, grant secrets included, proofs, nonces, statements or invitation URIs. A `grantId` may be logged.
+
+### 11.1 Several devices
+
+A grant with a secret is not tied to a device.
+
+- **Consumer.** A consumer MAY keep its grant records, with their secrets, in a store that its user's devices share, when only those devices can read it: for example the app's own replicated data, sealed under keys of its user. A device that holds the record and can sign with the DID signs in. No human acts on the provider.
+- **Provider.** A provider MAY share its grants among its user's devices in the same way. Then each of them answers a sign-in. It shares what it remembers per grant as well: request ids ([ucep.md §7](./ucep.md#7-commands)), and what an extension keeps per grant. Each device answers from what its copy of the store holds: a repeated `requestId` that reaches a device before the first execution has synced to it runs a second time. A provider that keeps grants per device is reached only on the device that paired.
+- **Ids.** Devices that share a grant share its request ids and every id an extension wants unique per grant. Each id MUST be unique across them, so a counter per device does not do.
+- **Per device.** Sessions, pending sign-ins and limits are kept per device and are not written into a shared store.
+- **What is lost.** Revoking is per grant, not per device, and the provider's list shows connections, not devices. The secret is as safe as that store. In a store that only appends, a secret stays in the history: a grant that was revoked or replaced MUST NOT be opened by its old secret.
+- **Two devices that pair at the same time**, before their store has synced, each get a grant. One of them is then left over, until its user removes it.
+- **A lost or removed device keeps both**: the secret, and with a synced passkey the means to sign. Nothing ends that but revoking each grant at each provider and pairing again.
 
 ## 12. Future work
 
@@ -328,13 +653,19 @@ Revision 2 assumes the person pairing has both apps in front of them. Inviting s
 
 ### 12.2 Capability tokens
 
-Revision 2 deliberately keeps authorization as a provider-side allowlist: simple to implement, easy to reason about, revocable in one place. A later revision may add signed, delegable capability tokens (in the style of [UCAN][ucan]), bound to a DID rather than a PeerId, so that
+This revision deliberately keeps authorization as a provider-side allowlist: simple to implement, easy to reason about, revocable in one place. Signing in ([§6.3](#63-signing-in)) keeps that allowlist and already lets a grant be used from a new PeerId and from a user's other devices ([§11.1](#111-several-devices)). A later revision may add signed, delegable capability tokens (in the style of [UCAN][ucan]), bound to a DID rather than a PeerId, so that
 
-- a user can move a grant to a new device without pairing again,
 - a consumer can delegate a narrower scope to a third app,
 - a provider can verify a grant without keeping state.
 
 That revision must stay compatible with the allowlist: a provider that does not understand tokens keeps answering `PAIRING_REQUIRED`.
+
+### 12.3 Left out of revision 3
+
+- **Moving a grant to another DID.** A pairing that replaces a grant binds the old grant's DID ([§5.3](#53-pairing-again-replacing-a-grant)).
+- **Replacing a grant's secret without pairing again.** A consumer that fears its secret was copied pairs again through a new invitation and names the grant ([§5.3](#53-pairing-again-replacing-a-grant)), in front of the provider's human. A command that does it between the apps alone is not part of this revision.
+- **A key of the provider's own per grant**, so that the consumer's copy of the secret no longer lets its holder pose as the provider ([§6.5](#65-knowing-the-provider)).
+- **A proof over the channel.** Nothing binds a sign-in to the secure channel under it; a proof over a value of the channel would, if the transports gave one ([SECURITY.md](./SECURITY.md#signing-in)).
 
 [did-key]: https://w3c-ccg.github.io/did-key-spec/
 [ucan]: https://github.com/ucan-wg/spec
