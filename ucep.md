@@ -443,7 +443,7 @@ In the rules:
 5. A PeerId is the address of the moment; how often a key changes ([§5.2](#52-peerids-and-keys)).
 6. A `grantId` is at most 64 characters from `[A-Za-z0-9_-]`.
 7. A decoder does not fail on an enum value it does not know ([§10](#10-versioning-and-compatibility)).
-8. At a provider that offers sign-in, the in-band `commitment` covers the DID beside `nonceC`: every part of the transcript that the consumer chooses is fixed before it learns `nonceP` ([ucep-auth.md §5.2](./ucep-auth.md#52-in-band-without-an-invitation)). At every provider, a pairing window allows at most 10 in-band pairings to be started; the approval of an in-band pairing closes the window and ends every other one that is pending, also one from an earlier window; and the `scopes` of step 2 are those of step 1 in the same order.
+8. At a provider that offers sign-in, the in-band `commitment` covers the DID beside `nonceC`: every part of the transcript that the consumer chooses is fixed before it learns `nonceP` ([ucep-auth.md §5.2](./ucep-auth.md#52-in-band-without-an-invitation)). At every provider, a pairing window allows at most 10 in-band pairings to be started; the approval of an in-band pairing closes the window and ends every other one that is pending, also one from an earlier window or for another extension; and the `scopes` of step 2 are those of step 1 in the same order.
 
 [lifecycle]: https://github.com/libp2p/specs/blob/master/00-framework-01-spec-lifecycle.md
 [identify]: https://github.com/libp2p/specs/blob/master/identify/README.md
