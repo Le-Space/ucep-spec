@@ -160,7 +160,7 @@ enum ErrorCode {
   SCOPE_NOT_OFFERED = 24;
   DID_SIGNATURE_INVALID = 25;
   PAIRING_DENIED = 26;
-  PAIRING_DISABLED = 27;                  // in-band outside a pairing window, or mode not offered; also: the provider
+  PAIRING_DISABLED = 27;                  // in-band step 1 outside a window, or mode not offered; also: the provider
                                           // offers sign-in and the PairRequest does not set signIn (other than
                                           // in in-band step 2)
   PAIRING_UNKNOWN = 28;                   // in-band: no such pending pairing for this peer
