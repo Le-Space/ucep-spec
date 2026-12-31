@@ -317,7 +317,12 @@ The provider MUST check, in this order:
 6. Fewer than 10 in-band pairings were started in this window → else `RATE_LIMITED`. Every pairing that was answered with a `nonceP` counts, whatever became of it. The count begins again when the human opens a new window.
 7. `commitment` is 32 bytes long → else `COMMITMENT_MISMATCH`.
 
-A request that fails one of these checks starts no pairing and does not count. When 10 pairings were started in a window and check 5 or 6 refuses a further one, the provider tells its human, once per window, that the window is used up: more pairings were started than the human's own apps are likely to need, an app of theirs may be among those that were refused, and a new window lets in as many again. The human then decides whether to open one.
+A request that fails one of these checks starts no pairing and does not count. An app of the human's own may be among those that check 5 or 6 refuses. In two cases the provider therefore tells its human, each once per window; the answer to the consumer stays `RATE_LIMITED`:
+
+- **The window is used up.** 10 pairings were started in it, and check 5 or 6 refuses a further one. The provider says that more pairings were started than the human's own apps are likely to need, that an app of theirs may be among those that were refused, and that a new window lets in as many again. The human then decides whether to open one.
+- **Three pairings are pending.** The window is not used up, and check 5 refuses a peer that has no pending pairing itself, because 3 others are pending. The provider says that three requests are waiting already and that a further app was refused. The human can decline those that are shown and that they do not know, and start their own app again, in the same window as long as it is open. Some of the three, or all, may not have come to step 2 yet: these are not on the screen and cannot be declined. The provider says so when there are any, and that they end by themselves within 2 minutes; the app can be started again after that, in a new window when this one has closed. The cause can be harmless: an app that takes a new PeerId each time it is loaded, and is loaded again during a pairing, leaves its earlier attempts pending.
+
+One refusal brings one notice at most: in a window that is used up, only the first.
 
 It then draws a random `pairingId` (at least 128 bits) and a 32-byte random `nonceP`, stores `{pairingId, extensionId, consumerPeerId = connection.remotePeer, commitment, nonceP, scopes, label}` for at most 2 minutes, and answers `PENDING` with `pairingId` and `nonce = nonceP`.
 
