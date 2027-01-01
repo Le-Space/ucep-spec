@@ -4,17 +4,17 @@
 
 UCEP lets a libp2p peer offer **extensions** — small services with named commands — that any other peer can discover and call, with no registry or server in between. It is written for browser-to-browser and mobile-to-mobile peers, connected over WebRTC or through a circuit relay. Discovery rides on libp2p identify; every call is one request and one response on a short-lived stream; commands that change state or reveal data require a **grant** obtained by pairing.
 
-**Status: Working Draft, wire revision 2.** Expect changes; feedback is welcome as issues and pull requests.
+**Status: Working Draft, wire revision 3.** Expect changes; feedback is welcome as issues and pull requests.
 
 ## Documents
 
 | Document | Content |
 |----------|---------|
 | [ucep.md](./ucep.md) | Core protocol: protocol IDs, discovery through identify, catalogue and online status, adding providers by PeerId, framing, manifest, commands, errors, versioning, limits, user interface |
-| [ucep-auth.md](./ucep-auth.md) | Pairing (invitation by QR code, or in-band over libp2p), grants, scopes, revocation, optional DID binding |
+| [ucep-auth.md](./ucep-auth.md) | Pairing (invitation by QR code, or in-band over libp2p), grants, scopes, signing in to a grant on every connection, revocation, DID binding |
 | [messages.proto](./messages.proto) | Wire messages (proto3), compatible with the 0.1 draft |
 | [extensions/](./extensions/) | Specified extensions: [`invoice`](./extensions/invoice.md), [`contacts`](./extensions/contacts.md) |
-| [test-vectors/](./test-vectors/) | Deterministic vectors for the pairing proof, and for the form templates and the `add` command of `contacts`, with their generators |
+| [test-vectors/](./test-vectors/) | Deterministic vectors for the pairing proof, for signing in, and for the form templates and the `add` command of `contacts`, with their generators |
 | [SECURITY.md](./SECURITY.md) | Threat model |
 
 ## Implementations
